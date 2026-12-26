@@ -39,10 +39,18 @@ async function retentionForRun(eventBlobs, fallback) {
   }
 }
 
-export function classifyAuditPruneCandidate({ blob, now, retentionDays, hasEvents, orphanGraceDays = 1 }) {
-  const ageMs = now - new Date(blob.uploadedAt).getTime();
-  if (ageMs > retentionDays * DAY_MS) return "expired";
+/**
+ * `runLatestUploadedAt` is the newest blob of the blob's run. The run's access
+ * manifest is written once, when the run starts, so judging it by its own age
+ * deleted it from a run still receiving events: the owner's reads then failed
+ * with missing-run-manifest, and the next writer with any token re-created the
+ * manifest and took the run over. It expires with the run's newest blob.
+ */
+export function classifyAuditPruneCandidate({ blob, now, retentionDays, hasEvents, orphanGraceDays = 1, runLatestUploadedAt = null }) {
   const kind = extractKindFromPath(blob.pathname);
+  const ageFrom = kind === "access" && runLatestUploadedAt ? runLatestUploadedAt : blob.uploadedAt;
+  const ageMs = now - new Date(ageFrom).getTime();
+  if (ageMs > retentionDays * DAY_MS) return "expired";
   if (!hasEvents && (kind === "artifacts" || kind === "inputs") && ageMs > orphanGraceDays * DAY_MS) return "orphan";
   return null;
 }
@@ -74,9 +82,12 @@ export default async function handler(request, response) {
   for (const [runId, blobs] of byRun.entries()) {
     const eventBlobs = blobs.filter((blob) => extractKindFromPath(blob.pathname) === "events");
     const retentionDays = await retentionForRun(eventBlobs, governance.retentionDays);
+    const runLatestUploadedAt = blobs
+      .map((blob) => blob.uploadedAt)
+      .reduce((latest, at) => (latest == null || new Date(at).getTime() > new Date(latest).getTime() ? at : latest), null);
     const candidates = blobs.map((blob) => ({
       blob,
-      reason: classifyAuditPruneCandidate({ blob, now, retentionDays, hasEvents: eventBlobs.length > 0 }),
+      reason: classifyAuditPruneCandidate({ blob, now, retentionDays, hasEvents: eventBlobs.length > 0, runLatestUploadedAt }),
     })).filter((item) => item.reason);
     if (candidates.length) {
       await del(candidates.map((item) => item.blob.url));
