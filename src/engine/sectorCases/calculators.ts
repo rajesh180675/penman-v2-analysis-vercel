@@ -167,7 +167,10 @@ function cyclicalCalculation(input: Extract<SectorCaseInput, { caseType: "cyclic
   const revenueCr = input.normalizedVolume * input.midCyclePricePerUnit;
   const variableCostCr = input.normalizedVolume * input.cashCostPerUnit;
   const midCycleEbitdaCr = revenueCr - variableCostCr - input.annualFixedCostsCr;
-  const normalizedFcffCr = midCycleEbitdaCr * (1 - input.cashTaxRate) - input.sustainingCapexCr;
+  // Tax falls on operating profit after depreciation (none on a loss); taxing
+  // EBITDA itself charged t × depreciation that no company pays.
+  const operatingTaxCr = Math.max(0, midCycleEbitdaCr - input.depreciationCr) * input.cashTaxRate;
+  const normalizedFcffCr = midCycleEbitdaCr - operatingTaxCr - input.sustainingCapexCr;
   const guards = [
     positiveGuard("cyclical.positive-volume", input.normalizedVolume, "Normalized volume"),
     guard("cyclical.positive-unit-margin", input.midCyclePricePerUnit > input.cashCostPerUnit, input.midCyclePricePerUnit - input.cashCostPerUnit, "> 0", "Mid-cycle price must exceed cash cost."),
@@ -175,7 +178,8 @@ function cyclicalCalculation(input: Extract<SectorCaseInput, { caseType: "cyclic
     positiveGuard("cyclical.positive-mid-cycle-fcff", normalizedFcffCr, "Mid-cycle FCFF"),
   ];
   const enterpriseValueCr = normalizedFcffCr * (1 + input.terminalGrowth) / (input.costOfOperations - input.terminalGrowth);
-  return { enterpriseValueCr, equityValueCr: enterpriseValueCr - input.netDebtCr, diagnostics: { revenueCr, variableCostCr, midCycleEbitdaCr, normalizedFcffCr }, guards };
+  const equityValueCr = enterpriseValueCr - input.netDebtCr - input.minorityClaimCr + input.nonOperatingAssetsCr;
+  return { enterpriseValueCr, equityValueCr, diagnostics: { revenueCr, variableCostCr, midCycleEbitdaCr, operatingTaxCr, normalizedFcffCr }, guards };
 }
 
 function retailCalculation(input: Extract<SectorCaseInput, { caseType: "retail-unit-economics" }>): CalculationOutput {

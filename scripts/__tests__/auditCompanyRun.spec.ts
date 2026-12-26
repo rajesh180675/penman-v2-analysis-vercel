@@ -230,6 +230,25 @@ describe.sequential("auditCompanyRun", () => {
     expect(result.flags).toEqual([]);
     expect(result.statusClass).toBe("economically-plausible-capped");
     expect(result.base).toBeGreaterThan(0);
+    // No subscriber/ARPU evidence: the telecom case is recorded as blocked, not dropped.
+    expect(result.sectorNativeResults).toEqual([
+      expect.objectContaining({ caseType: "telecom-network", status: "blocked", eligibilityStatus: "insufficient-evidence" }),
+    ]);
+  }, 240_000);
+
+  it("runs a sector case on the basis the run valued and records it without demoting the row (M&M)", async () => {
+    // M&M's filed recast carries Mahindra Finance's borrowings (NFO ₹82,062 Cr);
+    // the valued basis carves the arm out and is net cash, plus the arm's stake.
+    // So the mid-cycle equity exceeds its enterprise value only on the basis.
+    // The case used to add a SEADE_SECTOR_COMPUTED flag, and any flag makes a
+    // row a policy warning: M&M sat at POLICY_WARNING on a production-ready run.
+    const result = await runAudit("M&M");
+    const sector = result.sectorNativeResults?.[0];
+    expect(sector?.caseType).toBe("cyclical-mid-cycle");
+    expect(sector?.status).toBe("computed");
+    expect(sector!.equityValueCr!).toBeGreaterThan(sector!.enterpriseValueCr!);
+    expect(result.flags.filter((flag) => flag.startsWith("SEADE"))).toEqual([]);
+    expect(result.outcome).not.toBe("POLICY_WARNING");
   }, 240_000);
 
   it("does not let valuation readiness skip a blocked rigor gate", async () => {

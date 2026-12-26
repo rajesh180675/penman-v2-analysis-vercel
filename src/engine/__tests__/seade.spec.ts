@@ -212,27 +212,68 @@ describe.sequential("SEADE — sector evidence auto-derivation (real data)", () 
     expect(JSON.stringify(a.derived?.inputs)).toBe(JSON.stringify(b.derived?.inputs));
   });
 
-  it("heavily-leveraged cyclicals (TATASTEEL, M&M) derive ready inputs but the calculator blocks non-positive equity honestly", () => {
-    // Mid-cycle FCFF DCF on these companies genuinely cannot cover their net
-    // debt load — a real economic signal. SEADE derives the input (ready) and
-    // the calculator fail-closed blocks the non-positive output. This is the
-    // honest outcome: we surface the blocked guard, we do not suppress it.
-    for (const [ticker, fx] of [["TATASTEEL", tatasteel], ["M&M", mm]] as const) {
+  it("values a cyclical at today's revenue on its through-cycle margins, not a median of nominal history", () => {
+    // The median of fifteen years of nominal Sales was a decade-old business:
+    // UltraTech ₹30,979 Cr against ₹75,955 Cr filed for FY2025, valued at ₹158
+    // a share against a ₹11,797 price.
+    for (const [ticker, fx] of [["ULTRACEMCO", ultracemco], ["M&M", mm]] as const) {
       if (!fx) continue;
       const res = deriveSectorCase({
         issuerId: ticker, companyType: "cyclical",
         periods: fx.periods, config: fx.config, sharesOutstandingCr: fx.shares,
       });
       expect(res.derived!.derivationStatus).toBe("ready");
+      const inputs = res.derived!.inputs;
+      if (inputs.caseType !== "cyclical-mid-cycle") throw new Error("case mismatch");
+      const latestSales = fx.periods.at(-1)!.is.Sales;
+      expect(inputs.normalizedVolume).toBe(latestSales);
+      expect(inputs.depreciationCr).toBeGreaterThan(0);
+      expect(inputs.depreciationCr).toBeLessThan(latestSales);
       const modelId = CURRENT_SECTOR_CASE_REGISTRY.require(res.derived!.caseType).modelId;
-      const exec = executeCatalogSectorCase({ modelId, input: res.derived!.inputs });
-      // The output guard must block (negative equity) — not compute a bad number.
-      expect(exec.status).toBe("blocked");
-      if (exec.status === "blocked" && exec.caseResult) {
-        const failedIds = exec.caseResult.guardResults.filter((g) => g.status === "failed").map((g) => g.guardId);
-        expect(failedIds).toContain("output.finite-valuation");
-      }
+      const exec = executeCatalogSectorCase({ modelId, input: inputs });
+      expect(exec.status, `${ticker}: ${exec.reasonCodes.join(", ")}`).toBe("computed");
     }
+  });
+
+  it("blocks Tata Steel on its equity bridge, not on its cash flow", () => {
+    // At its 15-year median core EBITDA margin (11.2%) and capex intensity
+    // (7.4%), Tata Steel's mid-cycle FCFF is positive but its enterprise value
+    // falls short of ₹94,034 Cr of net debt; the run's own base case values
+    // the equity at ₹24 a share. Only the published-value guard may fail.
+    if (!tatasteel) return;
+    const res = deriveSectorCase({
+      issuerId: "TATASTEEL", companyType: "cyclical",
+      periods: tatasteel.periods, config: tatasteel.config, sharesOutstandingCr: tatasteel.shares,
+    });
+    const modelId = CURRENT_SECTOR_CASE_REGISTRY.require(res.derived!.caseType).modelId;
+    const exec = executeCatalogSectorCase({ modelId, input: res.derived!.inputs });
+    expect(exec.status).toBe("blocked");
+    const failed = exec.caseResult?.guardResults.filter((g) => g.status === "failed").map((g) => g.guardId);
+    expect(failed).toEqual(["output.finite-valuation"]);
+  });
+
+  it("discounts a cyclical's FCFF at the run's kw and bridges the run's minority claim and carved stake", () => {
+    if (!tatasteel) return;
+    const runValuation = { kw: 0.0925, terminalGrowth: 0.03, minorityClaimCr: 1_234, nonOperatingAssetsCr: 567, source: "test run" };
+    const res = deriveSectorCase({
+      issuerId: "TATASTEEL", companyType: "cyclical",
+      periods: tatasteel.periods, config: tatasteel.config, sharesOutstandingCr: tatasteel.shares,
+      runValuation,
+    });
+    const inputs = res.derived!.inputs;
+    if (inputs.caseType !== "cyclical-mid-cycle") throw new Error("case mismatch");
+    expect(inputs.costOfOperations).toBe(0.0925);
+    expect(inputs.terminalGrowth).toBe(0.03);
+    expect(inputs.minorityClaimCr).toBe(1_234);
+    expect(inputs.nonOperatingAssetsCr).toBe(567);
+    expect(res.derived!.provenance["costOfOperations"]!.sourceFields).toEqual(["run.base.kw"]);
+
+    // Without a run the config's kw stands in, flagged as a prior: never ke.
+    const bare = deriveSectorCase({
+      issuerId: "TATASTEEL", companyType: "cyclical",
+      periods: tatasteel.periods, config: tatasteel.config, sharesOutstandingCr: tatasteel.shares,
+    });
+    expect(bare.derived!.provenance["costOfOperations"]!.priorUsed).toBe("config-kw-prior");
   });
 
   it("cyclical provenance records mid-cycle normalization rule and covers all input fields", () => {
@@ -244,13 +285,15 @@ describe.sequential("SEADE — sector evidence auto-derivation (real data)", () 
     expect(res.derived!.derivationStatus).toBe("ready");
     const prov = res.derived!.provenance;
     for (const field of [
-      "normalizedVolume", "cashCostPerUnit", "annualFixedCostsCr",
+      "normalizedVolume", "cashCostPerUnit", "annualFixedCostsCr", "depreciationCr",
       "sustainingCapexCr", "cashTaxRate", "costOfOperations", "terminalGrowth", "netDebtCr",
+      "minorityClaimCr", "nonOperatingAssetsCr",
     ] as const) {
       expect(prov[field], `missing provenance for ${field}`).toBeDefined();
       expect(prov[field]!.formula.length).toBeGreaterThan(0);
     }
-    // Volume must record the median-Sales mid-cycle normalization rule.
-    expect(prov["normalizedVolume"]!.formula).toMatch(/median Sales/i);
+    // Volume is today's scale; the cycle normalizes the margin.
+    expect(prov["normalizedVolume"]!.formula).toMatch(/latest-period Sales/i);
+    expect(prov["annualFixedCostsCr"]!.formula).toMatch(/median core EBITDA margin/i);
   });
 });

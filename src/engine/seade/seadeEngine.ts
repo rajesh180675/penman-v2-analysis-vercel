@@ -10,7 +10,7 @@ import { resolveShareBasis } from "../shareCountTools";
 import { deriveTelecomCaseInput } from "./telecomDerivation";
 import { deriveUtilityCaseInput } from "./utilityDerivation";
 import { deriveCyclicalCaseInput } from "./cyclicalDerivation";
-import type { DerivedSectorCaseInput, SeadeInput, SeadeResult, DerivationProvenance } from "./types";
+import type { DerivedSectorCaseInput, SeadeInput, SeadeResult, DerivationProvenance, SeadeRunValuation } from "./types";
 import { SEADE_SCHEMA_VERSION } from "./types";
 import { buildSectorOnboardingManifest, type SectorOnboardingCompany } from "../sectorCases/onboarding";
 import type { SectorOnboardingRow } from "../sectorCases/onboarding";
@@ -69,6 +69,7 @@ type DerivationModule = (
   issuerId: string,
   asOf: string,
   sharesOutstandingCr: number | null,
+  runValuation?: SeadeRunValuation,
 ) => SectorDerivationModuleResult;
 
 /** Map company type → (case type, derivation module). Data-driven dispatch. */
@@ -86,7 +87,7 @@ export function deriveSectorCase(input: SeadeInput): SeadeResult {
   const module = DERIVATION_MODULES[input.companyType];
 
   if (module) {
-    const result = module.run(input.periods, input.config, input.issuerId, asOf, shares);
+    const result = module.run(input.periods, input.config, input.issuerId, asOf, shares, input.runValuation);
     if (result.input) {
       derived = {
         caseType: module.caseType,

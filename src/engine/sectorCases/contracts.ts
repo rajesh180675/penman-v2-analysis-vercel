@@ -103,11 +103,18 @@ export interface CyclicalMidCycleCaseInput extends SectorCaseInputBase<"cyclical
   readonly midCyclePricePerUnit: number;
   readonly cashCostPerUnit: number;
   readonly annualFixedCostsCr: number;
+  /** Mid-cycle depreciation: tax is charged on EBITDA less this, not on EBITDA. */
+  readonly depreciationCr: number;
   readonly sustainingCapexCr: number;
   readonly cashTaxRate: number;
+  /** The FCFF discount rate: an operating (WACC) rate, not the cost of equity. */
   readonly costOfOperations: number;
   readonly terminalGrowth: number;
   readonly netDebtCr: number;
+  /** The minority's claim on the consolidated operations, subtracted in the equity bridge. */
+  readonly minorityClaimCr: number;
+  /** Assets outside the valued operations the shareholders own (a carved-out arm's stake), added in the equity bridge. */
+  readonly nonOperatingAssetsCr: number;
 }
 
 export interface RetailUnitEconomicsCaseInput extends SectorCaseInputBase<"retail-unit-economics"> {

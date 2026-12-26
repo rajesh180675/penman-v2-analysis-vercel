@@ -63,4 +63,23 @@ export interface SeadeInput {
   readonly sharesOutstandingCr: number | null;
   /** Analysis as-of date (YYYY-MM-DD); defaults to latest period_end. */
   readonly asOf?: string | undefined;
+  /**
+   * The run's own valuation terms (its base case), so a sector case is
+   * discounted and bridged as the run's other lenses are (S-9.4C). Absent
+   * outside a run; derivations then fall back to config priors and say so.
+   */
+  readonly runValuation?: SeadeRunValuation | undefined;
+}
+
+/** The capital cost, growth and equity bridge one analysis run settled on. */
+export interface SeadeRunValuation {
+  /** The operating cost of capital the run's base case discounts at. */
+  readonly kw: number;
+  readonly terminalGrowth: number;
+  /** The minority's claim the run's bridges subtract. */
+  readonly minorityClaimCr: number;
+  /** The parent's stake in a carved-out arm, which every equity bridge adds. */
+  readonly nonOperatingAssetsCr: number;
+  /** Where the terms came from, recorded in provenance. */
+  readonly source: string;
 }

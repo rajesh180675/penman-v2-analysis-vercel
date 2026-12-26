@@ -1,28 +1,35 @@
 /**
  * SEADE — cyclical derivation.
  *
- * Derives CyclicalMidCycleCaseInput from parsed financials using an honest
- * index-normalization approach. Cyclical companies (steel, cement, autos) do
- * not disclose physical volume/price on the face of financial statements, so
- * SEADE does NOT fabricate tonnes/realizations. Instead it normalizes through
- * the cycle:
+ * Derives CyclicalMidCycleCaseInput from parsed financials. Cyclical companies
+ * (steel, cement, autos) do not disclose physical volume/price on the face of
+ * financial statements, so SEADE does NOT fabricate tonnes/realizations. It
+ * normalizes the cost structure through the cycle and applies it to today's
+ * business:
  *
- *   normalizedVolume   = mid-cycle revenue index (median Sales across history)
- *   midCyclePricePerUnit = 1 (price index; volume IS revenue at mid-cycle)
- *   cashCostPerUnit    = median COGS share of revenue (variable cash cost)
- *   annualFixedCostsCr = residual operating cost after variable COGS
- *   sustainingCapexCr  = median capex across the cycle
+ *   normalizedVolume     = latest Sales (today's scale; price is an index of 1)
+ *   cashCostPerUnit      = median COGS share of revenue across the cycle
+ *   annualFixedCostsCr   = latest Sales × (1 − COGS share − median core EBITDA margin)
+ *   depreciationCr       = latest Sales × median depreciation share
+ *   sustainingCapexCr    = latest Sales × median capex share
  *
- * This keeps the mid-cycle EBITDA margin faithful to history while making the
- * volume/price/cost split explicit and auditable. Mid-cycle FCFF is positive
- * whenever the historical median EBITDA margin exceeds the fixed-cost share.
+ * so mid-cycle EBITDA is today's revenue at the cycle's median margin. What is
+ * normalized is the margin and the capital intensity, never the scale: a
+ * median of nominal Sales over fifteen years is the business of a decade ago
+ * (UltraTech: ₹30,979 Cr against ₹75,955 Cr filed for FY2025), and valued
+ * UltraTech at ₹158 a share against a ₹11,797 price.
+ *
+ * The FCFF is discounted at the run's operating cost of capital (kw) and
+ * bridged with the run's minority claim and carved-out stake, as its cash DCF
+ * and SOTP are (S-9.4C). Outside a run, the config's kw and the book minority
+ * stand in, and the provenance says so.
  */
 import type { RecastPeriod } from "../types";
 import type { EngineConfig } from "../types";
-import { ke_from_config } from "../types/config";
+import { deriveKwFromConfig } from "../types/config";
 import type { CyclicalMidCycleCaseInput } from "../sectorCases/contracts";
 import { bs, clamp, is, latestPeriod, median, prov } from "./derivationUtils";
-import type { DerivationProvenance } from "./types";
+import type { DerivationProvenance, SeadeRunValuation } from "./types";
 
 export interface CyclicalDerivationResult {
   readonly input: CyclicalMidCycleCaseInput | null;
@@ -34,102 +41,124 @@ export interface CyclicalDerivationResult {
 /** Minimum periods needed to observe a cycle. */
 const MIN_CYCLE_PERIODS = 5;
 
-function seriesValues(
+/** A per-period share of Sales, for periods with positive Sales and a finite numerator. */
+function salesShares(
   periods: readonly RecastPeriod[],
   pick: (p: RecastPeriod) => number | null | undefined,
 ): number[] {
-  return [...periods]
-    .sort((a, b) => a.period_end.localeCompare(b.period_end))
-    .map(pick)
-    .filter((v): v is number => v != null && Number.isFinite(v));
+  return periods.flatMap((p) => {
+    const sales = p.is.Sales;
+    const value = pick(p);
+    if (sales == null || !(sales > 0) || value == null || !Number.isFinite(value)) return [];
+    return [value / sales];
+  });
 }
 
-function deriveNormalizedVolume(periods: readonly RecastPeriod[]): { value: number | null; prov: DerivationProvenance } {
-  const sales = seriesValues(periods, (p) => p.is.Sales);
-  if (sales.length < MIN_CYCLE_PERIODS) {
-    return {
-      value: null,
-      prov: prov(["is.Sales"], `Need ≥${MIN_CYCLE_PERIODS} periods of Sales for mid-cycle normalization; have ${sales.length}`, "low"),
-    };
+function deriveRevenueScale(periods: readonly RecastPeriod[]): { value: number | null; prov: DerivationProvenance } {
+  const latest = latestPeriod(periods);
+  const sales = is(latest, "Sales");
+  if (sales == null || !(sales > 0)) {
+    return { value: null, prov: prov(["is.Sales"], "Latest-period Sales unavailable or non-positive", "low") };
   }
-  const med = median(sales);
   return {
-    value: med,
-    prov: prov(["is.Sales"], `Normalized volume = median Sales across ${sales.length} periods (revenue index at mid-cycle)`, "medium"),
+    value: sales,
+    prov: prov(["is.Sales"], `Revenue scale = latest-period Sales (${latest!.period_end}); the cycle normalizes margins, not the scale`, "high"),
   };
 }
 
 function deriveCashCostShare(periods: readonly RecastPeriod[]): { value: number | null; prov: DerivationProvenance } {
-  const ratios = seriesValues(periods, (p) => {
-    const sales = p.is.Sales;
-    const cogs = p.is.COGS;
-    if (sales == null || sales <= 0 || cogs == null || !Number.isFinite(cogs) || cogs < 0) return null;
-    return cogs / sales;
-  });
+  const ratios = salesShares(periods, (p) => (p.is.COGS != null && p.is.COGS >= 0 ? p.is.COGS : null));
   if (ratios.length < MIN_CYCLE_PERIODS) {
     return {
       value: null,
       prov: prov(["is.COGS", "is.Sales"], `Need ≥${MIN_CYCLE_PERIODS} periods of COGS/Sales; have ${ratios.length}`, "low"),
     };
   }
-  const med = median(ratios);
-  if (med == null) return { value: null, prov: prov(["is.COGS", "is.Sales"], "COGS share median unavailable", "low") };
   return {
-    value: clamp(med, 0, 0.95),
+    value: clamp(median(ratios)!, 0, 0.95),
     prov: prov(["is.COGS", "is.Sales"], `Cash cost share = median(COGS / Sales) across ${ratios.length} periods`, "medium"),
   };
 }
 
+/**
+ * Core EBITDA: the recast's EBITDA (OI grossed up for tax, plus depreciation)
+ * less its unusual items at the same gross-up. A write-down is not part of the
+ * cycle: Tata Steel's filed EBITDA was ₹7,572 Cr in FY2023 and ₹6,044 Cr in
+ * FY2024 with its European impairments inside.
+ */
+function coreEbitda(p: RecastPeriod): number | null {
+  const ebitda = p.cf.EBITDA;
+  if (ebitda == null || !Number.isFinite(ebitda)) return null;
+  const uoi = Number.isFinite(p.cu?.UOI) ? p.cu.UOI : 0;
+  // The recast's own gross-up clamp (PenmanNissimEngine/recast.ts).
+  const t = p.is.taxRate < 0.5 ? p.is.taxRate : Math.min(p.is.taxRate, 0.45);
+  return ebitda - uoi / (1 - t);
+}
+
+function deriveMedianEbitdaMargin(periods: readonly RecastPeriod[]): { value: number | null; periods: number } {
+  const margins = salesShares(periods, coreEbitda);
+  return { value: margins.length >= MIN_CYCLE_PERIODS ? median(margins) : null, periods: margins.length };
+}
+
 function deriveAnnualFixedCostsCr(
   periods: readonly RecastPeriod[],
-  midCycleRevenue: number | null,
+  revenueScale: number | null,
   cashCostShare: number | null,
 ): { value: number | null; prov: DerivationProvenance } {
-  // Fixed costs = operating costs that are NOT variable COGS. Approximate from
-  // the median EBITDA margin: EBITDA = Revenue − COGS − FixedCosts, so
-  // FixedCosts = Revenue − COGS − EBITDA. Use mid-cycle values for stability.
-  const ebitdaMargins = seriesValues(periods, (p) => {
-    const sales = p.is.Sales;
-    const ebitda = p.cf.EBITDA;
-    if (sales == null || sales <= 0 || ebitda == null || !Number.isFinite(ebitda)) return null;
-    return ebitda / sales;
-  });
-  if (midCycleRevenue == null || cashCostShare == null || ebitdaMargins.length < MIN_CYCLE_PERIODS) {
+  // EBITDA = Revenue − COGS − FixedCosts, so at mid-cycle
+  // FixedCosts = Revenue × (1 − COGS share − median EBITDA margin).
+  const margin = deriveMedianEbitdaMargin(periods);
+  if (revenueScale == null || cashCostShare == null || margin.value == null) {
     return {
       value: null,
-      prov: prov(["cf.EBITDA", "is.Sales", "is.COGS"], "Fixed costs require mid-cycle revenue, COGS share, and EBITDA margin series", "low"),
+      prov: prov(["cf.EBITDA", "is.Sales", "is.COGS"], `Fixed costs require today's revenue, the COGS share and ≥${MIN_CYCLE_PERIODS} periods of EBITDA margin (have ${margin.periods})`, "low"),
     };
   }
-  const medEbitdaMargin = median(ebitdaMargins)!;
-  // At mid-cycle: EBITDA = midRevenue × medEbitdaMargin; COGS = midRevenue × cashCostShare.
-  // FixedCosts = midRevenue − COGS − EBITDA = midRevenue × (1 − cashCostShare − medEbitdaMargin).
-  const fixedCosts = midCycleRevenue * (1 - cashCostShare - medEbitdaMargin);
+  const fixedCosts = revenueScale * (1 - cashCostShare - margin.value);
   if (fixedCosts < 0) {
     // Margins imply negative fixed costs — the decomposition is degenerate for
     // this company (COGS share + EBITDA margin > 100%). Fail closed.
     return {
       value: null,
-      prov: prov(["cf.EBITDA", "is.Sales", "is.COGS"], `Degenerate fixed-cost decomposition: COGS share ${(cashCostShare * 100).toFixed(0)}% + EBITDA margin ${(medEbitdaMargin * 100).toFixed(0)}% exceeds revenue`, "low"),
+      prov: prov(["cf.EBITDA", "is.Sales", "is.COGS"], `Degenerate fixed-cost decomposition: COGS share ${(cashCostShare * 100).toFixed(0)}% + EBITDA margin ${(margin.value * 100).toFixed(0)}% exceeds revenue`, "low"),
     };
   }
   return {
     value: fixedCosts,
-    prov: prov(["cf.EBITDA", "is.Sales", "is.COGS"], `Fixed costs = midRevenue × (1 − COGS share − EBITDA margin) = ₹${fixedCosts.toFixed(0)} Cr`, "medium"),
+    prov: prov(["cf.EBITDA", "cu.UOI", "is.Sales", "is.COGS"], `Fixed costs = latest Sales × (1 − COGS share − median core EBITDA margin ${(margin.value * 100).toFixed(1)}% across ${margin.periods} periods) = ₹${fixedCosts.toFixed(0)} Cr`, "medium"),
   };
 }
 
-function deriveSustainingCapexCr(periods: readonly RecastPeriod[]): { value: number | null; prov: DerivationProvenance } {
-  const capex = seriesValues(periods, (p) => (p.cf.Capex != null && p.cf.Capex > 0 ? Math.abs(p.cf.Capex) : null));
-  if (capex.length < 3) {
+function deriveDepreciationCr(periods: readonly RecastPeriod[], revenueScale: number | null): { value: number | null; prov: DerivationProvenance } {
+  const shares = salesShares(periods, (p) => {
+    const dep = p.is.operatingCostBridge?.depreciation;
+    return dep != null && dep >= 0 ? dep : null;
+  });
+  if (revenueScale == null || shares.length < MIN_CYCLE_PERIODS) {
     return {
       value: null,
-      prov: prov(["cf.Capex"], `Need ≥3 periods of capex for sustaining-capex estimate; have ${capex.length}`, "low"),
+      prov: prov(["is.operatingCostBridge.depreciation", "is.Sales"], `Need ≥${MIN_CYCLE_PERIODS} periods of depreciation/Sales; have ${shares.length}`, "low"),
     };
   }
-  const med = median(capex);
+  const share = median(shares)!;
   return {
-    value: med,
-    prov: prov(["cf.Capex"], `Sustaining capex = median capex across ${capex.length} periods`, "medium"),
+    value: revenueScale * share,
+    prov: prov(["is.operatingCostBridge.depreciation", "is.Sales"], `Depreciation = latest Sales × median(depreciation / Sales) ${(share * 100).toFixed(1)}% across ${shares.length} periods`, "medium"),
+  };
+}
+
+function deriveSustainingCapexCr(periods: readonly RecastPeriod[], revenueScale: number | null): { value: number | null; prov: DerivationProvenance } {
+  const shares = salesShares(periods, (p) => (p.cf.Capex != null && p.cf.Capex > 0 ? p.cf.Capex : null));
+  if (revenueScale == null || shares.length < 3) {
+    return {
+      value: null,
+      prov: prov(["cf.Capex", "is.Sales"], `Need ≥3 periods of capex/Sales for a through-cycle capex estimate; have ${shares.length}`, "low"),
+    };
+  }
+  const share = median(shares)!;
+  return {
+    value: revenueScale * share,
+    prov: prov(["cf.Capex", "is.Sales"], `Sustaining capex = latest Sales × median(capex / Sales) ${(share * 100).toFixed(1)}% across ${shares.length} periods (growth capex included: conservative)`, "medium"),
   };
 }
 
@@ -148,18 +177,29 @@ function deriveCashTaxRate(periods: readonly RecastPeriod[], config: EngineConfi
   };
 }
 
-function deriveCostOfOperations(config: EngineConfig): { value: number; prov: DerivationProvenance } {
-  // Cyclical FCFF is discounted at the operating cost of capital. Use
-  // sector-adjusted ke as the operating cost proxy (cyclical companies carry
-  // high beta, so ke is the binding discount rate).
-  const ke = ke_from_config(config);
+function deriveCostOfOperations(config: EngineConfig, run: SeadeRunValuation | undefined): { value: number; prov: DerivationProvenance } {
+  // FCFF is a flow to all capital, so it is discounted at the operating cost
+  // of capital. Discounting it at ke and then subtracting debt (as this did)
+  // charges the debt-financed share of the business the equity rate.
+  if (run) {
+    return {
+      value: clamp(run.kw, 0.05, 0.25),
+      prov: prov(["run.base.kw"], `Operating cost of capital = the run's base-case kw (${run.source})`, "high"),
+    };
+  }
   return {
-    value: clamp(ke, 0.05, 0.25),
-    prov: prov(["config.ke", "config.risk_free_rate", "config.beta", "config.company_type"], "Cost of operations ≈ sector-adjusted cost of equity (ke)", "medium", "sector-ke-prior"),
+    value: clamp(deriveKwFromConfig(config), 0.05, 0.25),
+    prov: prov(["config.ke", "config.kd_pretax", "config.equity_weight", "config.company_type"], "Operating cost of capital = config kw (no run valuation supplied)", "low", "config-kw-prior"),
   };
 }
 
-function deriveTerminalGrowth(config: EngineConfig): { value: number; prov: DerivationProvenance } {
+function deriveTerminalGrowth(config: EngineConfig, run: SeadeRunValuation | undefined): { value: number; prov: DerivationProvenance } {
+  if (run) {
+    return {
+      value: clamp(run.terminalGrowth, -0.02, 0.06),
+      prov: prov(["run.base.g"], `Terminal growth = the run's base-case g (${run.source})`, "high"),
+    };
+  }
   const g = config.terminal_growth_rate ?? config.g_terminal_override ?? 0.04;
   return {
     value: clamp(g, -0.02, 0.06),
@@ -167,7 +207,7 @@ function deriveTerminalGrowth(config: EngineConfig): { value: number; prov: Deri
   };
 }
 
-function deriveNetDebtCr(periods: readonly RecastPeriod[]): { value: number; prov: DerivationProvenance } {
+function deriveNetDebtCr(periods: readonly RecastPeriod[]): { value: number | null; prov: DerivationProvenance } {
   const latest = latestPeriod(periods);
   const nfo = bs(latest, "NFO");
   if (nfo != null) {
@@ -184,9 +224,38 @@ function deriveNetDebtCr(periods: readonly RecastPeriod[]): { value: number; pro
       prov: prov(["bs.FO", "bs.FA"], "Net debt = FO - FA (NFO unavailable)", "medium"),
     };
   }
+  // No debt fields is missing evidence, not zero debt.
   return {
-    value: 0,
-    prov: prov(["bs.NFO", "bs.FO", "bs.FA"], "No debt fields available; assuming zero net debt", "low"),
+    value: null,
+    prov: prov(["bs.NFO", "bs.FO", "bs.FA"], "No net-debt fields available", "low"),
+  };
+}
+
+function deriveMinorityClaimCr(periods: readonly RecastPeriod[], run: SeadeRunValuation | undefined): { value: number; prov: DerivationProvenance } {
+  if (run) {
+    return {
+      value: Math.max(0, run.minorityClaimCr),
+      prov: prov(["run.base.minorityClaim"], `Minority claim = the run's base-case claim (${run.source})`, "high"),
+    };
+  }
+  const mi = bs(latestPeriod(periods), "MI") ?? 0;
+  return {
+    value: Math.max(0, mi),
+    prov: prov(["bs.MI"], "Minority claim at book (no run valuation supplied)", "medium", "minority-at-book"),
+  };
+}
+
+function deriveNonOperatingAssetsCr(periods: readonly RecastPeriod[], run: SeadeRunValuation | undefined): { value: number; prov: DerivationProvenance } {
+  if (run) {
+    return {
+      value: Math.max(0, run.nonOperatingAssetsCr),
+      prov: prov(["run.base.carvedArmStake"], `Carved-out stake = the run's base-case value (${run.source})`, "high"),
+    };
+  }
+  const stake = bs(latestPeriod(periods), "CarvedArmStakeValue") ?? 0;
+  return {
+    value: Math.max(0, stake),
+    prov: prov(["bs.CarvedArmStakeValue"], "Carved-out stake from the recast balance sheet (0 when nothing was carved)", "medium"),
   };
 }
 
@@ -196,6 +265,7 @@ export function deriveCyclicalCaseInput(
   issuerId: string,
   asOf: string,
   sharesOutstandingCr: number | null,
+  runValuation?: SeadeRunValuation,
 ): CyclicalDerivationResult {
   const latest = latestPeriod(periods);
   if (!latest) {
@@ -207,9 +277,6 @@ export function deriveCyclicalCaseInput(
     };
   }
 
-  const provenance: Record<string, DerivationProvenance> = {};
-  const missing: string[] = [];
-
   // Shares outstanding
   if (sharesOutstandingCr == null || sharesOutstandingCr <= 0) {
     return {
@@ -220,55 +287,49 @@ export function deriveCyclicalCaseInput(
     };
   }
 
-  // Mid-cycle volume (revenue index)
-  const volume = deriveNormalizedVolume(periods);
-  provenance["normalizedVolume"] = volume.prov;
-  if (volume.value == null) missing.push("cyclical.volume-price-cost");
+  const provenance: Record<string, DerivationProvenance> = {};
+  const missing: string[] = [];
 
-  // Cash cost share (COGS share of revenue)
+  const scale = deriveRevenueScale(periods);
+  provenance["normalizedVolume"] = scale.prov;
+  if (scale.value == null) missing.push("cyclical.volume-price-cost");
+
   const cashCostShare = deriveCashCostShare(periods);
   provenance["cashCostPerUnit"] = cashCostShare.prov;
   if (cashCostShare.value == null) missing.push("cyclical.volume-price-cost");
 
-  // Fixed costs
-  const fixedCosts = deriveAnnualFixedCostsCr(periods, volume.value, cashCostShare.value);
+  const fixedCosts = deriveAnnualFixedCostsCr(periods, scale.value, cashCostShare.value);
   provenance["annualFixedCostsCr"] = fixedCosts.prov;
   if (fixedCosts.value == null) missing.push("cyclical.volume-price-cost");
 
-  // Sustaining capex
-  const sustainingCapex = deriveSustainingCapexCr(periods);
+  const depreciation = deriveDepreciationCr(periods, scale.value);
+  provenance["depreciationCr"] = depreciation.prov;
+  if (depreciation.value == null) missing.push("cyclical.sustaining-capex");
+
+  const sustainingCapex = deriveSustainingCapexCr(periods, scale.value);
   provenance["sustainingCapexCr"] = sustainingCapex.prov;
   if (sustainingCapex.value == null) missing.push("cyclical.sustaining-capex");
 
-  // Cash tax rate
   const cashTaxRate = deriveCashTaxRate(periods, config);
   provenance["cashTaxRate"] = cashTaxRate.prov;
 
-  // Cost of operations
-  const costOfOperations = deriveCostOfOperations(config);
+  const costOfOperations = deriveCostOfOperations(config, runValuation);
   provenance["costOfOperations"] = costOfOperations.prov;
 
-  // Terminal growth
-  const terminalGrowth = deriveTerminalGrowth(config);
+  const terminalGrowth = deriveTerminalGrowth(config, runValuation);
   provenance["terminalGrowth"] = terminalGrowth.prov;
 
-  // Net debt
   const netDebt = deriveNetDebtCr(periods);
   provenance["netDebtCr"] = netDebt.prov;
+  if (netDebt.value == null) missing.push("cyclical.net-debt");
 
-  // Dedupe missing
+  const minorityClaim = deriveMinorityClaimCr(periods, runValuation);
+  provenance["minorityClaimCr"] = minorityClaim.prov;
+
+  const nonOperatingAssets = deriveNonOperatingAssetsCr(periods, runValuation);
+  provenance["nonOperatingAssetsCr"] = nonOperatingAssets.prov;
+
   const missingUnique = [...new Set(missing)];
-
-  // Evidence map
-  const evidence: Record<string, readonly string[]> = {};
-  if (!missingUnique.includes("cyclical.volume-price-cost")) {
-    evidence["cyclical.volume-price-cost"] = ["seade:derived:mid-cycle-volume-price-cost"];
-  }
-  if (!missingUnique.includes("cyclical.sustaining-capex")) {
-    evidence["cyclical.sustaining-capex"] = ["seade:derived:sustaining-capex"];
-  }
-  evidence["cyclical.net-debt"] = ["seade:derived:net-debt"];
-
   if (missingUnique.length > 0) {
     return {
       input: null,
@@ -278,23 +339,29 @@ export function deriveCyclicalCaseInput(
     };
   }
 
-  // price = 1 (index); volume carries the revenue scale; cashCost = COGS share
   const input: CyclicalMidCycleCaseInput = {
     caseType: "cyclical-mid-cycle",
     issuerId,
     asOf,
     companyType: "cyclical",
     sharesOutstandingCr,
-    evidence,
-    normalizedVolume: volume.value!,
+    evidence: {
+      "cyclical.volume-price-cost": ["seade:derived:mid-cycle-volume-price-cost"],
+      "cyclical.sustaining-capex": ["seade:derived:sustaining-capex"],
+      "cyclical.net-debt": ["seade:derived:net-debt"],
+    },
+    normalizedVolume: scale.value!,
     midCyclePricePerUnit: 1,
     cashCostPerUnit: cashCostShare.value!,
     annualFixedCostsCr: fixedCosts.value!,
+    depreciationCr: depreciation.value!,
     sustainingCapexCr: sustainingCapex.value!,
     cashTaxRate: cashTaxRate.value,
     costOfOperations: costOfOperations.value,
     terminalGrowth: terminalGrowth.value,
-    netDebtCr: netDebt.value,
+    netDebtCr: netDebt.value!,
+    minorityClaimCr: minorityClaim.value,
+    nonOperatingAssetsCr: nonOperatingAssets.value,
   };
 
   return {

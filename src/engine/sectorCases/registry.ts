@@ -66,7 +66,7 @@ export const SECTOR_CASE_DEFINITIONS = [
     caseType: "cyclical-mid-cycle",
     label: "Cyclical mid-cycle FCFF",
     modelId: "sector.cyclical.mid-cycle-fcff",
-    inputContract: "cyclical-mid-cycle-case-v1",
+    inputContract: "cyclical-mid-cycle-case-v2",
     companyTypes: ["cyclical"],
     requiredEvidenceIds: ["cyclical.volume-price-cost", "cyclical.sustaining-capex", "cyclical.net-debt"],
     description: "Mid-cycle volume, price, cost, and sustaining-capex FCFF valuation.",
@@ -173,7 +173,7 @@ function finiteInputValues(input: SectorCaseInput): readonly number[] {
     case "nbfc-funding": return [input.sharesOutstandingCr, input.commonBookValueCr, input.assetsUnderManagementCr, input.sustainableRoa, input.leverage, input.assetYield, input.costOfBorrowing, input.creditCost, input.costOfEquity, input.terminalGrowth, input.capitalAdequacyPct, input.minimumCapitalAdequacyPct, input.requiredCapitalBufferPct];
     case "insurance-embedded-value": return [input.sharesOutstandingCr, input.embeddedValueCr, input.valueOfNewBusinessCr, input.valueOfNewBusinessMultiple, input.solvencyRatioPct, input.minimumSolvencyRatioPct];
     case "conglomerate-sotp": return [input.sharesOutstandingCr, input.conglomerateDiscountPct, input.holdingCompanyNetDebtCr, ...input.segments.flatMap((segment) => [segment.enterpriseValueCr, segment.netDebtCr, segment.minorityInterestCr])];
-    case "cyclical-mid-cycle": return [input.sharesOutstandingCr, input.normalizedVolume, input.midCyclePricePerUnit, input.cashCostPerUnit, input.annualFixedCostsCr, input.sustainingCapexCr, input.cashTaxRate, input.costOfOperations, input.terminalGrowth, input.netDebtCr];
+    case "cyclical-mid-cycle": return [input.sharesOutstandingCr, input.normalizedVolume, input.midCyclePricePerUnit, input.cashCostPerUnit, input.annualFixedCostsCr, input.depreciationCr, input.sustainingCapexCr, input.cashTaxRate, input.costOfOperations, input.terminalGrowth, input.netDebtCr, input.minorityClaimCr, input.nonOperatingAssetsCr];
     case "retail-unit-economics": return [input.sharesOutstandingCr, input.matureStoreCount, input.annualRevenuePerStoreCr, input.storeEbitdaMargin, input.centralCostsCr, input.maintenanceCapexPerStoreCr, input.cashTaxRate, input.costOfOperations, input.terminalGrowth, input.netDebtCr];
   }
 }
@@ -244,7 +244,7 @@ export function evaluateSectorCaseEligibility(
       if (!isFraction(input.conglomerateDiscountPct) || input.segments.some((segment) => !isNonNegative(segment.enterpriseValueCr))) invalidReasons.push("conglomerate-economic-input-invalid");
       break;
     case "cyclical-mid-cycle":
-      if (![input.normalizedVolume, input.midCyclePricePerUnit, input.cashCostPerUnit, input.annualFixedCostsCr, input.sustainingCapexCr].every(isNonNegative) || ![input.cashTaxRate, input.costOfOperations].every(isFraction) || !(input.costOfOperations > 0 && input.costOfOperations > input.terminalGrowth)) invalidReasons.push("cyclical-economic-input-invalid");
+      if (![input.normalizedVolume, input.midCyclePricePerUnit, input.cashCostPerUnit, input.annualFixedCostsCr, input.depreciationCr, input.sustainingCapexCr, input.minorityClaimCr, input.nonOperatingAssetsCr].every(isNonNegative) || ![input.cashTaxRate, input.costOfOperations].every(isFraction) || !(input.costOfOperations > 0 && input.costOfOperations > input.terminalGrowth)) invalidReasons.push("cyclical-economic-input-invalid");
       break;
     case "retail-unit-economics":
       if (![input.matureStoreCount, input.annualRevenuePerStoreCr, input.centralCostsCr, input.maintenanceCapexPerStoreCr].every(isNonNegative) || ![input.storeEbitdaMargin, input.cashTaxRate, input.costOfOperations].every(isFraction) || !(input.costOfOperations > 0 && input.costOfOperations > input.terminalGrowth)) invalidReasons.push("retail-economic-input-invalid");

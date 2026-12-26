@@ -1330,16 +1330,14 @@ function industrialResult(args: {
     ticker: company.ticker,
     pipeline,
     config,
+    valuation,
   });
-  if (seadeCredit.length) {
-    result.sectorNativeResults = seadeCredit;
-    const computed = seadeCredit.find((entry) => entry.status === "computed");
-    if (computed) {
-      flags.push(`SEADE_SECTOR_COMPUTED:${computed.caseType}`);
-    } else {
-      flags.push(`SEADE_SECTOR_BLOCKED:${seadeCredit[0]!.caseType}`);
-    }
-  }
+  // Recorded as a typed result, not a flag: every flag makes the row a policy
+  // warning (deriveAuditOutcome), so a sector case that computed demoted the
+  // run it sat beside (NTPC, Power Grid, UltraTech, Tata Steel and M&M, all
+  // POLICY_WARNING on runs that cleared valuation-eligible or better). The
+  // scorecard's sector-native family reads these results directly.
+  if (seadeCredit.length) result.sectorNativeResults = seadeCredit;
 
   result.flags = flags;
   return finalize(result, deriveResultOutcome(result, result.base != null || result.triangulatedValue != null));
@@ -1351,24 +1349,56 @@ function runSeadeSectorCase(args: {
   ticker: string;
   pipeline: PipelineResult;
   config: EngineConfig;
+  valuation: ValuationCommandCenterOutput | null;
 }): SectorNativeCreditResult[] {
-  const { companyType, ticker, pipeline, config } = args;
+  const { companyType, ticker, pipeline, config, valuation } = args;
   // Only sector-native types have SEADE derivation modules.
   const sectorTypes = new Set(["telecom", "utility", "cyclical"]);
   if (!sectorTypes.has(companyType)) return [];
-  if (!pipeline.periods.length) return [];
+  // The periods the run valued (a lending arm carved, a transition year at a
+  // twelve-month rate), not the filed recast: M&M's filed figures carry
+  // Mahindra Finance's ₹82,062 Cr of borrowings, its valued basis is net cash.
+  const periods = valuation?.basisPeriods?.length ? valuation.basisPeriods : pipeline.periods;
+  if (!periods.length) return [];
+  const baseCard = valuation?.scenarios.find((card) => card.key === "base") ?? null;
+  const runValuation = baseCard
+    ? {
+      kw: baseCard.assumptions.kw,
+      terminalGrowth: baseCard.assumptions.g,
+      minorityClaimCr: baseCard.valuation.minorityClaim,
+      nonOperatingAssetsCr: baseCard.valuation.carvedArmStake ?? 0,
+      source: "base scenario card",
+    }
+    : undefined;
   try {
-    const shares = resolveShareBasis(pipeline.periods, config).sharesForPerShare ?? null;
+    const shares = resolveShareBasis(periods, config).sharesForPerShare ?? null;
     const derived = deriveSectorCase({
       issuerId: ticker,
       companyType: companyType as Exclude<CompanyType, "auto">,
-      periods: pipeline.periods,
+      periods,
       config,
       sharesOutstandingCr: shares,
+      runValuation,
     });
-    if (!derived.derived || derived.derived.derivationStatus !== "ready") return [];
+    if (!derived.derived) return [];
     const caseType = derived.derived.caseType;
     const modelId = CURRENT_SECTOR_CASE_REGISTRY.require(caseType).modelId;
+    if (derived.derived.derivationStatus !== "ready") {
+      // Recorded, not dropped: a derivation that cannot find its evidence is a
+      // blocked sector case, and the row says which.
+      return [{
+        caseType,
+        modelId,
+        status: "blocked",
+        eligibilityStatus: "insufficient-evidence",
+        enterpriseValueCr: null,
+        equityValueCr: null,
+        perShareInr: null,
+        satisfiedEvidenceIds: [],
+        evidenceRefs: [],
+        blockingGuardCount: 0,
+      }];
+    }
     const execution = executeCatalogSectorCase({ modelId, input: derived.derived.inputs });
     if (execution.status === "rejected" || !execution.caseResult) return [];
     return [toSectorNativeCreditResult(execution.caseResult)];

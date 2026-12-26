@@ -131,11 +131,14 @@ const CASES: readonly SectorCaseInput[] = [
     midCyclePricePerUnit: 20,
     cashCostPerUnit: 12,
     annualFixedCostsCr: 200,
+    depreciationCr: 300,
     sustainingCapexCr: 100,
     cashTaxRate: 0.25,
     costOfOperations: 0.11,
     terminalGrowth: 0.03,
     netDebtCr: 1_000,
+    minorityClaimCr: 0,
+    nonOperatingAssetsCr: 0,
   },
   {
     caseType: "retail-unit-economics",
@@ -278,5 +281,32 @@ describe("sector-native valuation cases", () => {
       modelResult: null,
       reasonCodes: ["model-not-sector-bound"],
     });
+  });
+  it("taxes the cyclical case after depreciation and bridges minority and carved-out assets", () => {
+    const cyclical = CASES.find((input) => input.caseType === "cyclical-mid-cycle");
+    if (cyclical?.caseType !== "cyclical-mid-cycle") throw new Error("fixture mismatch");
+    // EBITDA = 100 × 20 − 100 × 12 − 200 = 600; tax = 25% × (600 − 300) = 75;
+    // FCFF = 600 − 75 − 100 = 425; EV = 425 × 1.03 / (0.11 − 0.03) = 5,471.875.
+    const plain = executeSectorCase(cyclical);
+    if (plain.status !== "computed") throw new Error(plain.reasonCodes.join(", "));
+    expect(plain.diagnostics.operatingTaxCr).toBeCloseTo(75, 9);
+    expect(plain.diagnostics.normalizedFcffCr).toBeCloseTo(425, 9);
+    expect(plain.enterpriseValueCr).toBeCloseTo(5_471.875, 6);
+    expect(plain.equityValueCr).toBeCloseTo(5_471.875 - 1_000, 6);
+
+    // Taxing EBITDA itself would have charged 25% × 300 more and left 350.
+    const bridged = executeSectorCase({ ...cyclical, minorityClaimCr: 400, nonOperatingAssetsCr: 250 });
+    if (bridged.status !== "computed") throw new Error(bridged.reasonCodes.join(", "));
+    expect(bridged.equityValueCr).toBeCloseTo(5_471.875 - 1_000 - 400 + 250, 6);
+
+    // An operating loss pays no tax: depreciation above EBITDA does not become a credit.
+    const loss = executeSectorCase({ ...cyclical, depreciationCr: 900, sustainingCapexCr: 0 });
+    if (loss.status !== "computed") throw new Error(loss.reasonCodes.join(", "));
+    expect(loss.diagnostics.operatingTaxCr).toBe(0);
+    expect(loss.diagnostics.normalizedFcffCr).toBeCloseTo(600, 9);
+
+    const negativeMinority = executeSectorCase({ ...cyclical, minorityClaimCr: -1 });
+    expect(negativeMinority.status).toBe("blocked");
+    if (negativeMinority.status === "blocked") expect(negativeMinority.reasonCodes).toContain("cyclical-economic-input-invalid");
   });
 });
