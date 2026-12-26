@@ -298,7 +298,24 @@ async function postSharedRegistry(registry: CompanyRegistry) {
   return result;
 }
 
-export async function syncSharedComparisonRegistryWithStatus(registry: CompanyRegistry) {
+/**
+ * The result of a shared-registry write. When the sync had to read the shared
+ * registry first (no version known, or another writer won), it wrote the merge
+ * of theirs and ours, and `writtenRegistry` is that merge. The caller must take
+ * it into local state: its next write holds a current version, so it would
+ * otherwise send the local registry alone and drop the companies the merge kept.
+ */
+export type SharedRegistrySyncResult = SharedApiResult<Record<string, unknown>> & {
+  writtenRegistry?: CompanyRegistry | undefined;
+};
+
+async function postMergedSharedRegistry(shared: CompanyRegistry, registry: CompanyRegistry): Promise<SharedRegistrySyncResult> {
+  const merged = mergeCompanyRegistries(shared, registry);
+  const written = await postSharedRegistry(merged);
+  return written.ok ? { ...written, writtenRegistry: merged } : written;
+}
+
+export async function syncSharedComparisonRegistryWithStatus(registry: CompanyRegistry): Promise<SharedRegistrySyncResult> {
   if (!Object.keys(registry.companies).length) return failureSharedApiResult("No comparison companies to sync.");
   // A tab that never read the shared registry (its hydrate failed) has no
   // version to send, and a write without one is an unconditional replace on
@@ -309,7 +326,7 @@ export async function syncSharedComparisonRegistryWithStatus(registry: CompanyRe
     if (!current.ok || !current.data) {
       return failureSharedApiResult<Record<string, unknown>>("Shared comparison registry could not be read, so it was not written.", current.status);
     }
-    return postSharedRegistry(mergeCompanyRegistries(current.data, registry));
+    return postMergedSharedRegistry(current.data, registry);
   }
   const first = await postSharedRegistry(registry);
   if (first.status !== 409) return first;
@@ -318,7 +335,7 @@ export async function syncSharedComparisonRegistryWithStatus(registry: CompanyRe
   // traceability per company), and retry once against the version just read.
   const latest = await fetchSharedComparisonRegistryWithStatus();
   if (!latest.ok || !latest.data) return first;
-  return postSharedRegistry(mergeCompanyRegistries(latest.data, registry));
+  return postMergedSharedRegistry(latest.data, registry);
 }
 
 export async function syncWorkspaceAnalysis(companyId: string, analysis: WorkspaceAnalysisSnapshot | null) {

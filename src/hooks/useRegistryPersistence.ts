@@ -108,12 +108,17 @@ export function useRegistryPersistence(
   useEffect(() => {
     if (!comparisonRegistryHydrated || Object.keys(registry.companies).length === 0) return;
     const timer = window.setTimeout(() => {
-      void syncSharedComparisonRegistryWithStatus(registry).then((result) =>
-        setSharedRegistryStatus(result as SharedApiResult<CompanyRegistry>),
-      );
+      void syncSharedComparisonRegistryWithStatus(registry).then((result) => {
+        setSharedRegistryStatus(result as SharedApiResult<CompanyRegistry>);
+        // The sync wrote a merge with companies this tab did not hold. Take
+        // them in, or the next write (now at a current version) sends the
+        // local registry alone and drops them.
+        const written = result.writtenRegistry;
+        if (written) setRegistry((prev) => mergeCompanyRegistries(prev, written));
+      });
     }, remoteSyncDelayMs);
     return () => window.clearTimeout(timer);
-  }, [comparisonRegistryHydrated, registry, remoteSyncDelayMs]);
+  }, [comparisonRegistryHydrated, registry, remoteSyncDelayMs, setRegistry]);
 
   // 4. Debounced write-through to the per-user KV snapshot. Gated on
   //    hydration exactly like effect 3, so a pre-hydrate empty registry
