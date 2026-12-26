@@ -132,7 +132,19 @@ export function researchPath(companyId: string): string {
   return path.join(dataDir(), "research", "workspaces", `${companyId}.json`);
 }
 
+/**
+ * A market symbol as it may name a cache file: NSE/Yahoo characters only
+ * (M&M, BAJAJ-AUTO, RELIANCE.NS), never a path separator or a dot segment.
+ */
+const MARKET_SYMBOL = /^[A-Za-z0-9&._-]{1,40}$/;
+
 export function marketCachePath(symbol: string, date: string): string {
+  // The route uppercased the query's symbol and joined it in, so
+  // `symbol=../../../X` listed (and created) a directory outside the data dir,
+  // and wrote a snapshot there when the vendor answered.
+  if (!MARKET_SYMBOL.test(symbol) || symbol.includes("..") || !/^\d{4}-\d{2}-\d{2}$/.test(date)) {
+    throw new Error(`Refusing market cache path for symbol ${JSON.stringify(symbol)}`);
+  }
   return path.join(dataDir(), "market-cache", `${symbol}-${date}.json`);
 }
 

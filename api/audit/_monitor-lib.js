@@ -4,8 +4,9 @@ import {
   extractKindFromPath,
   extractRunIdFromPath,
   getAuditGovernanceConfig,
-  getAuditReadToken,
   isAuditConfigured,
+  isAuditReadAuthorized,
+  isAuditWriteAuthorized,
   safeTokenEqual,
   sanitizePathSegment,
 } from "./_lib.js";
@@ -27,17 +28,29 @@ export function getMonitorConfig() {
   };
 }
 
+/**
+ * GET reads reports with the read token; POST writes them and can open GitHub
+ * issues, so it takes the write token (AUDIT_ADMIN_WRITE_TOKEN, or the admin
+ * token where no write token is set). Both honour the rotation's previous
+ * token. It used to take AUDIT_ADMIN_TOKEN alone, for either method: the read
+ * token wrote, and a rotation's previous token was refused.
+ */
 export function requireMonitorAuth(request, response) {
-  const adminToken = process.env.AUDIT_ADMIN_TOKEN;
   const cronSecret = process.env.CRON_SECRET;
-  const auditToken = getAuditReadToken(request);
-
-  if (adminToken && safeTokenEqual(auditToken, adminToken)) return true;
   if (authHeaderMatches(request, cronSecret)) return true;
-  if (!adminToken && !cronSecret) {
+
+  const adminConfigured = Boolean(
+    process.env.AUDIT_ADMIN_TOKEN
+    || process.env.AUDIT_ADMIN_WRITE_TOKEN
+    || process.env.AUDIT_ADMIN_TOKEN_PREVIOUS,
+  );
+  if (!adminConfigured && !cronSecret) {
     response.status(503).json({ error: "Monitor auth is not configured." });
     return false;
   }
+  const authorized = adminConfigured
+    && (request.method === "GET" ? isAuditReadAuthorized(request) : isAuditWriteAuthorized(request));
+  if (authorized) return true;
 
   response.status(401).json({ error: "Unauthorized monitor access." });
   return false;
