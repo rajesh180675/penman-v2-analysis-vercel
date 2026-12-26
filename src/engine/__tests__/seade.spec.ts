@@ -177,6 +177,13 @@ describe.sequential("SEADE — sector evidence auto-derivation (real data)", () 
     const inputs = res.derived!.inputs;
     if (inputs.caseType !== "utility-rab") throw new Error("case mismatch");
     expect(inputs.costOfEquity).toBe(0.0955);
+    const dear = deriveSectorCase({
+      issuerId: "POWERGRID", companyType: "utility",
+      periods: powergrid.periods, config: powergrid.config, sharesOutstandingCr: powergrid.shares,
+      runValuation: { ...runValuation, ke: 0.28 },
+    }).derived!.inputs;
+    if (dear.caseType !== "utility-rab") throw new Error("case mismatch");
+    expect(dear.costOfEquity).toBe(0.28);
     expect(inputs.terminalGrowth).toBe(0.03);
     expect(inputs.evidence["utility.tariff-return"]).toContain("run:base-case:ke-g");
     expect(res.derived!.provenance["costOfEquity"]!.priorUsed).toBeNull();
@@ -310,6 +317,19 @@ describe.sequential("SEADE — sector evidence auto-derivation (real data)", () 
       periods: tatasteel.periods, config: tatasteel.config, sharesOutstandingCr: tatasteel.shares,
     });
     expect(bare.derived!.provenance["costOfOperations"]!.priorUsed).toBe("config-kw-prior");
+
+    // A run's rate is used as resolved, outside any band: the resolver accepts
+    // kw up to 50%, and a clamp here would value at a rate the provenance
+    // still credits to the run. The case's own guards judge it.
+    const dear = deriveSectorCase({
+      issuerId: "TATASTEEL", companyType: "cyclical",
+      periods: tatasteel.periods, config: tatasteel.config, sharesOutstandingCr: tatasteel.shares,
+      runValuation: { ...runValuation, kw: 0.30, terminalGrowth: -0.03 },
+    });
+    const dearInputs = dear.derived!.inputs;
+    if (dearInputs.caseType !== "cyclical-mid-cycle") throw new Error("case mismatch");
+    expect(dearInputs.costOfOperations).toBe(0.30);
+    expect(dearInputs.terminalGrowth).toBe(-0.03);
   });
 
   it("cyclical provenance records mid-cycle normalization rule and covers all input fields", () => {

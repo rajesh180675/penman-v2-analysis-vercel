@@ -183,7 +183,7 @@ function deriveCostOfOperations(config: EngineConfig, run: SeadeRunValuation | u
   // charges the debt-financed share of the business the equity rate.
   if (run) {
     return {
-      value: clamp(run.kw, 0.05, 0.25),
+      value: run.kw,
       prov: prov(["run.base.kw"], `Operating cost of capital = the run's base-case kw (${run.source})`, "high"),
     };
   }
@@ -196,7 +196,7 @@ function deriveCostOfOperations(config: EngineConfig, run: SeadeRunValuation | u
 function deriveTerminalGrowth(config: EngineConfig, run: SeadeRunValuation | undefined): { value: number; prov: DerivationProvenance } {
   if (run) {
     return {
-      value: clamp(run.terminalGrowth, -0.02, 0.06),
+      value: run.terminalGrowth,
       prov: prov(["run.base.g"], `Terminal growth = the run's base-case g (${run.source})`, "high"),
     };
   }
