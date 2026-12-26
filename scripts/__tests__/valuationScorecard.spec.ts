@@ -321,6 +321,56 @@ describe("valuation maturity scorecard", () => {
     expect(family?.blockers).toEqual([]);
   });
 
+  it("measures the workbook family by the rows whose reviewer-pack evidence is complete", () => {
+    // It was a constant 9.5 while the same scorecard counted the rows missing
+    // this evidence under `reviewer-pack`.
+    const complete = row({
+      ticker: "PACKED",
+      models: ["VCC", "CASH_DCF"],
+      valuationEvidence: { ...baseRow.valuationEvidence, independentLensGroups: ["accrual-history", "cash-statement"] },
+      sourceEvidence: {
+        artifactCount: 1, hashedArtifactCount: 1, sourceUnavailableCount: 0,
+        lineageRef: { hasLineage: true, conceptCount: 8, periodCount: 5, checksum: "c".repeat(64) },
+        artifacts: [{ artifactId: "a.zip", provider: "capitaline", role: "primary-source", sha256: "d".repeat(64), byteLength: 1, sourceUnavailable: false }],
+      },
+      marketEvidence: { status: "fresh", reason: "fixture", inputs: [{ kind: "market-price", source: "nse", asOf: "2026-06-05", value: 1 }] },
+    });
+    const scorecard = buildValuationMaturityScorecard([complete, row({ ticker: "BARE" })]);
+    const family = scorecard.families.find((f) => f.id === "workbook-reviewer-defensibility")!;
+    expect(family.score).toBe(5);
+    expect(family.evidence).toContain("1/2 audited rows carry complete reviewer-pack parity evidence (source lineage, market freshness, parser fidelity, two independent valuation evidence groups)");
+    expect(family.blockers).toEqual(["1 row lacks reviewer-pack parity evidence: BARE"]);
+    expect(buildValuationMaturityScorecard([complete]).families.find((f) => f.id === "workbook-reviewer-defensibility")!.score).toBe(10);
+  });
+
+  it("measures the engineering family by calculation errors and the repository's release checks", () => {
+    const fresh = { packFreshness: { asOf: "2026-12-27", problems: [] }, modelCatalogFresh: true };
+    const engineering = (rows: ValuationScorecardAuditRow[], releaseEvidence?: typeof fresh) =>
+      buildValuationMaturityScorecard(rows, releaseEvidence ? { releaseEvidence } : {})
+        .families.find((f) => f.id === "engineering-release-quality")!;
+
+    const clean = engineering([row({})], fresh);
+    expect(clean.score).toBe(10);
+    expect(clean.blockers).toEqual([]);
+
+    // Not supplied is not passed: the two checks score as failed and say why.
+    const unsupplied = engineering([row({})]);
+    expect(unsupplied.score).toBe(5);
+    expect(unsupplied.blockers).toContain("release checks (pack freshness, model catalog) were not supplied to the scorecard");
+
+    const lapsing = engineering([row({})], { ...fresh, packFreshness: { asOf: "2026-12-29", problems: ["[expiring] macro equityRiskPremium lapses in 7 days"] } });
+    expect(lapsing.score).toBe(7.5);
+    expect(lapsing.blockers).toContain("[expiring] macro equityRiskPremium lapses in 7 days");
+
+    const staleCatalog = engineering([row({})], { ...fresh, modelCatalogFresh: false });
+    expect(staleCatalog.score).toBe(7.5);
+
+    // A calculation error caps the family, whatever else passes.
+    const broken = engineering([row({}), row({ ticker: "BROKEN", outcome: "CALC_ERROR", statusClass: "calc-error" })], fresh);
+    expect(broken.score).toBe(6.5);
+    expect(broken.blockers).toContain("1 calculation error must be fixed before release confidence improves");
+  });
+
   it("clears the market-freshness blocker only when timestamped market evidence is fresh", () => {
     const scorecard = buildValuationMaturityScorecard([
       row({
