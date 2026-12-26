@@ -23,6 +23,15 @@ describe("resolveFinancialValuationReadiness", () => {
     expect(r.reasons[0]).toMatch(/^Ready: the filed embedded value plus the value of new business, growing at g and discounted at ke \(× 13\.1\)/);
   });
 
+  it("does not certify an insurer valued on an embedded value older than its anchor (LIC)", () => {
+    // LIC's FY2025 run took the FY2024 EV (₹7,27,344 Cr) and VNB as the
+    // headline and was production-ready; the sidecar has no FY2025 record.
+    const valuation = { evBased: computed(850_928, { embedded_value: 727_344, vnb: 9_583, vnb_multiple: 12.8, vnb_multiple_derived: 1, ev_periods_behind_anchor: 1 }) } as unknown as BankValuationBundle;
+    const r = resolveFinancialValuationReadiness({ bankMetrics: years(5), valuation, subtype: "insurance" });
+    expect(r.status).toBe("warning");
+    expect(r.reasons[0]).toMatch(/^Valuation-eligible: the embedded value and VNB are 1 year\(s\) older than the 2025-03-31 anchor/);
+  });
+
   it("keeps an insurer with a configured VNB multiple valuation-eligible, not production-ready", () => {
     // A multiple typed into the company's configuration: nothing sources it.
     const valuation = { evBased: computed(102_967, { embedded_value: 55_423, vnb: 3_962, vnb_multiple: 12, vnb_multiple_derived: 0 }) } as unknown as BankValuationBundle;

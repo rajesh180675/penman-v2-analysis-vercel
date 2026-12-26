@@ -267,3 +267,36 @@ describe("computeBankValuation — Phase B4", () => {
     });
   });
 });
+
+describe("computeBankValuation — the parent's shareholders, not the minority", () => {
+  it("values the shareholders' book and profit when the minority is filed", () => {
+    // "Total Equity" and PAT include the minority (HDFC Bank FY2025: ₹16,359 Cr
+    // of ₹5,38,148 Cr book; ₹2,648 Cr of ₹73,440 Cr profit); the per-share
+    // value divides by the shareholders' shares, so the models value theirs.
+    const history = buildHistory([0.15, 0.15, 0.15, 0.15, 0.15]);
+    const withMinority = history.map((m) => ({
+      ...m,
+      totalEquity: m.totalEquity! * 1.05,
+      pat: m.pat! * 1.05,
+      minorityInterest: m.totalEquity! * 0.05,
+      shareholdersEquity: m.totalEquity!,
+      profitAttributable: m.pat!,
+    }));
+    const plain = computeBankValuation(history, cfg());
+    const filed = computeBankValuation(withMinority, cfg());
+    expect(filed.latestBookValue).toBeCloseTo(plain.latestBookValue!, 6);
+    expect(filed.justifiedPB.intrinsicValue).toBeCloseTo(plain.justifiedPB.intrinsicValue!, 4);
+    expect(filed.sustainableDDM.intrinsicValue).toBeCloseTo(plain.sustainableDDM.intrinsicValue!, 4);
+  });
+
+  it("states the year of an embedded value older than the anchor", () => {
+    const history = buildHistory([0.15, 0.15, 0.15, 0.15, 0.15]).map((m, i) => ({
+      ...m,
+      quality: i === 3 ? { embedded_value: 50_000, vnb: 2_000 } as never : null,
+    }));
+    const result = computeBankValuation(history, cfg(), null, null, true);
+    expect(result.evBased?.status).toBe("computed");
+    expect(result.evBased?.diagnostics.ev_periods_behind_anchor).toBe(1);
+    expect(result.evBased?.reason).toMatch(/\[EV and VNB as of 2023-03-31, 1 year\(s\) before the 2024-03-31 anchor\]/);
+  });
+});

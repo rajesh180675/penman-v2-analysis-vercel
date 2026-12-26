@@ -209,10 +209,17 @@ export function evBasedValuation(
   const latest = eligible[eligible.length - 1]!;
   const ev = latest.quality!.embedded_value!;
   const vnb = latest.quality!.vnb ?? null;
+  // The EV is the latest filed one, which may be a year or more before the
+  // run's anchor (LIC: FY2024 EV in an FY2025 run). It is stated, and the
+  // readiness rule will not certify a value on it.
+  const evPeriod = latest.period_end;
+  const anchorPeriod = metrics[metrics.length - 1]!.period_end;
+  const periodsBehind = metrics.length - 1 - metrics.lastIndexOf(latest);
+  const dated = periodsBehind > 0 ? ` [EV and VNB as of ${evPeriod}, ${periodsBehind} year(s) before the ${anchorPeriod} anchor]` : "";
 
   let fairValue: number;
   let reason: string;
-  const diagnostics: Record<string, number | null> = { embedded_value: ev, vnb };
+  const diagnostics: Record<string, number | null> = { embedded_value: ev, vnb, ev_periods_behind_anchor: periodsBehind };
 
   if (vnb != null && vnb > 0) {
     const configured = cfg.insurance_vnb_multiple ?? null;
@@ -236,5 +243,5 @@ export function evBasedValuation(
     diagnostics.ev_multiple = multiple;
   }
 
-  return computed(fairValue, reason, diagnostics, marketCap);
+  return computed(fairValue, reason + dated, diagnostics, marketCap);
 }

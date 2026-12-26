@@ -171,7 +171,7 @@ function buildNiiSignCheck(metric: BankPeriodMetrics): ReconciliationResidualChe
       label: "Interest Earned > 0 ∧ |Interest Expended| ≤ Interest Earned",
       periodEnd: metric.period_end,
       residual: 0,
-      ratio: absExpended / Math.max(earned, 1),
+      ratio: 0,
       warningThreshold: NII_WARNING_THRESHOLD,
       criticalThreshold: NII_CRITICAL_THRESHOLD,
       status: "confirmed",
@@ -278,7 +278,7 @@ function buildCasaSubsetCheck(metric: BankPeriodMetrics): ReconciliationResidual
       label: "CASA ≤ Total Deposits",
       periodEnd: metric.period_end,
       residual: 0,
-      ratio: casaRatio,
+      ratio: 0,
       warningThreshold: 1.0,
       criticalThreshold: 1.05,
       status: "confirmed",
@@ -318,8 +318,8 @@ function buildDebtMixCoverageCheck(metric: BankPeriodMetrics): ReconciliationRes
       key: "debt-mix-coverage",
       label: "NBFC Debt Mix Components ≤ Total Borrowings",
       periodEnd: metric.period_end,
-      residual: borrowings - subtotal,
-      ratio: 1 - subtotal / borrowings,
+      residual: 0,
+      ratio: 0,
       warningThreshold: 1.0,
       criticalThreshold: 1.0,
       status: "confirmed",
@@ -549,9 +549,11 @@ export function evaluateBankReconciliationResiduals(params: {
     }
   }
 
+  // No check had its inputs: absence of evidence is not confirmation, and
+  // must not clear the structural gate (as for industrials).
   if (checks.length === 0) {
     return {
-      status: "confirmed",
+      status: "insufficient-evidence",
       summary: "No applicable bank residual checks for the available data.",
       warningCount: 0,
       errorCount: 0,

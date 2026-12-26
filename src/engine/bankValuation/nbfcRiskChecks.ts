@@ -226,10 +226,17 @@ export function spreadCompressionCheck(metrics: BankPeriodMetrics[]): SpreadComp
 //   So restructured book carries roughly half the loss-given-default of
 //   Stage 3 (which is fully credit-impaired).
 //
+// The stress is read from the anchor period (the latest period the book
+// value comes from) only. A Stage 3 ratio from an earlier year describes a
+// different book: the fade is not applied and the message says how old the
+// last reported ratio is.
+//
 // When ECL coverage is missing but Stage 3 is present:
-//   Assume coverage = 0% (worst case). This penalizes missing data rather
-//   than hiding risk — the analyst should investigate why coverage isn't
-//   reported. The message explicitly flags this assumption.
+//   Use the same period's provision coverage ratio (Stage 3 provisions /
+//   gross Stage 3, the figure NBFCs report under Ind AS as PCR). Only when
+//   both are missing assume coverage = 0% (worst case). This penalizes
+//   missing data rather than hiding risk — the analyst should investigate
+//   why coverage isn't reported. The message explicitly flags this.
 //
 // ────────────────────────────────────────────────────────────────────────────
 
@@ -237,10 +244,15 @@ export function eclStressGovernor(
   metrics: BankPeriodMetrics[],
   originalPB: number,
 ): { effectivePB: number; result: EclStressGovernorResult } {
-  // Find the latest period with Stage 3 data
-  const eligible = metrics.filter(m => m.quality && m.quality.stage3_pct != null);
+  const anchor = metrics[metrics.length - 1];
+  const q = anchor?.quality;
+  const stage3 = q?.stage3_pct;
 
-  if (eligible.length === 0) {
+  if (anchor == null || q == null || stage3 == null) {
+    const lastReported = [...metrics].reverse().find(m => m.quality?.stage3_pct != null);
+    const yearsBehind = lastReported && anchor
+      ? Number(anchor.period_end.slice(0, 4)) - Number(lastReported.period_end.slice(0, 4))
+      : 0;
     return {
       effectivePB: originalPB,
       result: {
@@ -253,22 +265,25 @@ export function eclStressGovernor(
         fadeFactor: 1.0,
         originalPB,
         effectivePB: originalPB,
-        message: "stage3_pct missing from quality_indicators.json — ECL stress governor not applied. " +
-                 "IndAS 109 staging data is only available from FY2019 onward.",
+        message: lastReported && anchor
+          ? `stage3_pct not reported for the ${anchor.period_end} anchor — last reported for ` +
+            `${lastReported.period_end}, ${yearsBehind} year(s) earlier. ECL stress governor not ` +
+            "applied: an older Stage 3 ratio does not describe the current book."
+          : "stage3_pct missing from quality_indicators.json — ECL stress governor not applied. " +
+            "IndAS 109 staging data is only available from FY2019 onward.",
       },
     };
   }
 
-  const latest = eligible[eligible.length - 1]!;
-  const q = latest.quality!;
-  const stage3 = q.stage3_pct!;
   const eclCoverage = q.ecl_coverage_pct ?? null;  // coerce undefined → null
+  const pcr = q.pcr_pct ?? null;
   const restructured = q.restructured_pct ?? 0;
   const stage2 = q.stage2_pct ?? null;
 
   // Compute uncovered stress
-  // If ECL coverage is missing, assume 0% (worst case — penalize missing data)
-  const coveragePct = eclCoverage ?? 0;
+  // If ECL coverage is missing, use the period's PCR; if that is missing
+  // too, assume 0% (worst case — penalize missing data)
+  const coveragePct = eclCoverage ?? pcr ?? 0;
   const uncoveredStage3 = stage3 * (1 - coveragePct / 100);
   // Restructured weighted at 50% (RBI historical recovery rate on restructured NBFC assets)
   const uncoveredStress = uncoveredStage3 + restructured * 0.5;
@@ -295,9 +310,11 @@ export function eclStressGovernor(
 
   // Build human-readable message
   let message: string;
-  const coverageNote = eclCoverage == null
-    ? " ⚠️ ECL coverage not reported — assumed 0% (worst case)."
-    : "";
+  const coverageNote = eclCoverage != null
+    ? ""
+    : pcr != null
+      ? ` ECL coverage not reported — the ${anchor.period_end} provision coverage ratio (${pcr.toFixed(0)}%) used.`
+      : " ⚠️ ECL coverage not reported — assumed 0% (worst case).";
   const restructuredNote = restructured > 0
     ? ` Restructured ${restructured.toFixed(2)}% (weighted 0.5× per RBI recovery norms).`
     : "";
@@ -321,7 +338,7 @@ export function eclStressGovernor(
     result: {
       status: "computed",
       latestStage3Pct: stage3,
-      latestEclCoveragePct: eclCoverage,
+      latestEclCoveragePct: eclCoverage ?? pcr,
       latestRestructuredPct: restructured > 0 ? restructured : null,
       latestStage2Pct: stage2,
       uncoveredStressPct: uncoveredStress,

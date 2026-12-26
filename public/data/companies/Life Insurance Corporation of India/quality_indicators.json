@@ -2,8 +2,8 @@
   "schema_version": "2026-05-bank-quality-v1",
   "company_name": "Life Insurance Corporation of India (LIC)",
   "ticker": "LICI",
-  "as_of_date": "2024-03-31",
-  "source_notes": "LIC quality indicators. Tier 1 (premium, claims, opex, commissions, investment yield) extracted from IRDAI Form-style 5-year summary tables aggregated across LICI_AR_FY2021-FY2024.pdf. Tier 2 (solvency, EV, VNB, persistency) from curated investor relations disclosures. Derived ratios: claims/expense/combined ratio, premium growth.",
+  "as_of_date": "2025-03-31",
+  "source_notes": "LIC quality indicators. Tier 1 (premium, claims, opex, commissions, investment yield) extracted from IRDAI Form-style 5-year summary tables aggregated across LICI_AR_FY2021-FY2024.pdf. Tier 2 (solvency, EV, VNB, persistency) from curated investor relations disclosures. Derived ratios: claims/expense/combined ratio, premium growth. FY2025 Tier 2 (EV, VNB, margin, solvency, persistency) from the 27 May 2025 results press release.",
   "periods": [
     {
       "period_end": "2020-03-31",
@@ -163,6 +163,18 @@
       "expense_ratio_pct": 15.59,
       "combined_ratio_pct": 97.43,
       "premium_growth_pct": 0.22
+    },
+    {
+      "period_end": "2025-03-31",
+      "fiscal_label": "FY2025",
+      "solvency_ratio": 2.11,
+      "embedded_value": 776876,
+      "vnb": 10011,
+      "nbm_pct": 17.6,
+      "persistency_13m": 74.84,
+      "persistency_61m": 63.12,
+      "source_doc": "LIC press release, 27 May 2025 (licindia.in: Press Release dtd 27052025 Final.pdf)",
+      "source_notes": "Tier 2 only, from the FY2025 results press release key-figures table: IEV Rs 7,76,876 Cr (Rs 7,27,344 Cr at 31 Mar 2024, the FY2024 row above), net VNB Rs 10,011 Cr (FY2024 Rs 9,583 Cr), net VNB margin 17.6%, solvency 2.11, 13M/61M persistency (premium basis) 74.84% / 63.12%. Tier 1 not extracted for this year."
     }
   ]
 }
