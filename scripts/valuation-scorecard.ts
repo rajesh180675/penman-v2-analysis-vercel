@@ -127,7 +127,7 @@ function releaseEvidence(): ScorecardReleaseEvidence {
   const problems = checkPackFreshness({ macroPack: INDIA_MACRO_PACK, betaPack: INDIA_EQUITY_BETA_PACK, analysisAsOf: asOf })
     .map((finding) => `[${finding.severity}] ${finding.detail}`);
   const normalize = (value: string) => value.replace(/\r\n/g, "\n").trimEnd();
-  let modelCatalogFresh = false;
+  let modelCatalogFresh: boolean;
   try {
     const actual = readFileSync(join(PROJECT_ROOT, "docs", "generated", "valuation-model-catalog.md"), "utf-8");
     modelCatalogFresh = normalize(actual) === normalize(generateModelCatalogMarkdown(CURRENT_MODEL_REGISTRY));
