@@ -38,6 +38,8 @@ const CASES: readonly SectorCaseInput[] = [
     costOfEquity: 0.11,
     terminalGrowth: 0.04,
     netDebtCr: 600,
+    minorityClaimCr: 0,
+    nonOperatingAssetsCr: 0,
   },
   {
     caseType: "telecom-network",
@@ -50,6 +52,7 @@ const CASES: readonly SectorCaseInput[] = [
     monthlyArpuInr: 200,
     reportedAnnualRevenueCr: 72_000,
     ebitdaMargin: 0.45,
+    depreciationPctRevenue: 0.15,
     cashTaxRate: 0.25,
     maintenanceCapexPctRevenue: 0.15,
     spectrumRenewalCapexPctRevenue: 0.05,
@@ -58,6 +61,8 @@ const CASES: readonly SectorCaseInput[] = [
     netDebtCr: 40_000,
     spectrumObligationsCr: 10_000,
     leaseLiabilitiesCr: 15_000,
+    minorityClaimCr: 0,
+    nonOperatingAssetsCr: 0,
   },
   {
     caseType: "bank-equity",
@@ -131,11 +136,14 @@ const CASES: readonly SectorCaseInput[] = [
     midCyclePricePerUnit: 20,
     cashCostPerUnit: 12,
     annualFixedCostsCr: 200,
+    depreciationCr: 300,
     sustainingCapexCr: 100,
     cashTaxRate: 0.25,
     costOfOperations: 0.11,
     terminalGrowth: 0.03,
     netDebtCr: 1_000,
+    minorityClaimCr: 0,
+    nonOperatingAssetsCr: 0,
   },
   {
     caseType: "retail-unit-economics",
@@ -278,5 +286,69 @@ describe("sector-native valuation cases", () => {
       modelResult: null,
       reasonCodes: ["model-not-sector-bound"],
     });
+  });
+  it("values regulated equity at B(ROE − g)/(ke − g) and bridges the minority out of it", () => {
+    const utility = CASES[0]!;
+    if (utility.caseType !== "utility-rab") throw new Error("fixture mismatch");
+    // Rate base = 1,000 + 100 × 0.5 + 50 − 20 = 1,080; equity = 1,080 × 0.4 = 432;
+    // retention = 0.04 / 0.14; flow = 432 × (0.14 − 0.04) = 43.2; value = 43.2 / 0.07.
+    // Year-end equity times ROE is next year's earnings: no further (1 + g).
+    const plain = executeSectorCase(utility);
+    if (plain.status !== "computed") throw new Error(plain.reasonCodes.join(", "));
+    expect(plain.equityValueCr).toBeCloseTo(43.2 / 0.07, 6);
+    expect(plain.enterpriseValueCr).toBeCloseTo(43.2 / 0.07 + 600, 6);
+    const bridged = executeSectorCase({ ...utility, minorityClaimCr: 100, nonOperatingAssetsCr: 30 });
+    if (bridged.status !== "computed") throw new Error(bridged.reasonCodes.join(", "));
+    expect(bridged.equityValueCr).toBeCloseTo(43.2 / 0.07 - 100 + 30, 6);
+    // The enterprise value is the regulated business's, before the minority.
+    expect(bridged.enterpriseValueCr).toBeCloseTo(plain.enterpriseValueCr!, 6);
+  });
+
+  it("taxes the telecom case after depreciation and bridges leases once, plus the minority", () => {
+    const telecom = CASES[1]!;
+    if (telecom.caseType !== "telecom-network") throw new Error("fixture mismatch");
+    // EBITDA = 72,000 × 0.45 = 32,400; tax = 25% × (32,400 − 10,800) = 5,400;
+    // FCFF = 32,400 − 5,400 − 10,800 − 3,600 = 12,600; EV = 12,600 × 1.03 / 0.07.
+    const plain = executeSectorCase(telecom);
+    if (plain.status !== "computed") throw new Error(plain.reasonCodes.join(", "));
+    expect(plain.diagnostics.operatingTaxCr).toBeCloseTo(5_400, 6);
+    expect(plain.diagnostics.normalizedFcffCr).toBeCloseTo(12_600, 6);
+    expect(plain.enterpriseValueCr).toBeCloseTo(185_400, 4);
+    expect(plain.equityValueCr).toBeCloseTo(185_400 - 40_000 - 10_000 - 15_000, 4);
+    const bridged = executeSectorCase({ ...telecom, minorityClaimCr: 5_000, nonOperatingAssetsCr: 1_000 });
+    if (bridged.status !== "computed") throw new Error(bridged.reasonCodes.join(", "));
+    expect(bridged.equityValueCr).toBeCloseTo(185_400 - 40_000 - 10_000 - 15_000 - 5_000 + 1_000, 4);
+    // Net cash is a valid bridge: it adds to the equity.
+    const netCash = executeSectorCase({ ...telecom, netDebtCr: -2_000 });
+    if (netCash.status !== "computed") throw new Error(netCash.reasonCodes.join(", "));
+    expect(netCash.equityValueCr).toBeCloseTo(185_400 + 2_000 - 10_000 - 15_000, 4);
+  });
+
+  it("taxes the cyclical case after depreciation and bridges minority and carved-out assets", () => {
+    const cyclical = CASES.find((input) => input.caseType === "cyclical-mid-cycle");
+    if (cyclical?.caseType !== "cyclical-mid-cycle") throw new Error("fixture mismatch");
+    // EBITDA = 100 × 20 − 100 × 12 − 200 = 600; tax = 25% × (600 − 300) = 75;
+    // FCFF = 600 − 75 − 100 = 425; EV = 425 × 1.03 / (0.11 − 0.03) = 5,471.875.
+    const plain = executeSectorCase(cyclical);
+    if (plain.status !== "computed") throw new Error(plain.reasonCodes.join(", "));
+    expect(plain.diagnostics.operatingTaxCr).toBeCloseTo(75, 9);
+    expect(plain.diagnostics.normalizedFcffCr).toBeCloseTo(425, 9);
+    expect(plain.enterpriseValueCr).toBeCloseTo(5_471.875, 6);
+    expect(plain.equityValueCr).toBeCloseTo(5_471.875 - 1_000, 6);
+
+    // Taxing EBITDA itself would have charged 25% × 300 more and left 350.
+    const bridged = executeSectorCase({ ...cyclical, minorityClaimCr: 400, nonOperatingAssetsCr: 250 });
+    if (bridged.status !== "computed") throw new Error(bridged.reasonCodes.join(", "));
+    expect(bridged.equityValueCr).toBeCloseTo(5_471.875 - 1_000 - 400 + 250, 6);
+
+    // An operating loss pays no tax: depreciation above EBITDA does not become a credit.
+    const loss = executeSectorCase({ ...cyclical, depreciationCr: 900, sustainingCapexCr: 0 });
+    if (loss.status !== "computed") throw new Error(loss.reasonCodes.join(", "));
+    expect(loss.diagnostics.operatingTaxCr).toBe(0);
+    expect(loss.diagnostics.normalizedFcffCr).toBeCloseTo(600, 9);
+
+    const negativeMinority = executeSectorCase({ ...cyclical, minorityClaimCr: -1 });
+    expect(negativeMinority.status).toBe("blocked");
+    if (negativeMinority.status === "blocked") expect(negativeMinority.reasonCodes).toContain("cyclical-economic-input-invalid");
   });
 });

@@ -12,7 +12,7 @@ export const SECTOR_CASE_DEFINITIONS = [
     caseType: "utility-rab",
     label: "Utility regulated asset base",
     modelId: "sector.utility.rab-ddm",
-    inputContract: "utility-rab-case-v1",
+    inputContract: "utility-rab-case-v2",
     companyTypes: ["utility"],
     requiredEvidenceIds: ["utility.rate-base", "utility.tariff-return", "utility.capital-structure"],
     description: "Allowed-return equity cash flow on an evidence-backed regulated rate base.",
@@ -21,7 +21,7 @@ export const SECTOR_CASE_DEFINITIONS = [
     caseType: "telecom-network",
     label: "Telecom subscriber/network FCFF",
     modelId: "sector.telecom.subscriber-fcff",
-    inputContract: "telecom-network-case-v1",
+    inputContract: "telecom-network-case-v2",
     companyTypes: ["telecom"],
     requiredEvidenceIds: ["telecom.subscriber-arpu", "telecom.network-cash-flow", "telecom.spectrum-lease"],
     description: "Subscriber/ARPU revenue bridge and network cash-flow valuation after spectrum and lease obligations.",
@@ -66,7 +66,7 @@ export const SECTOR_CASE_DEFINITIONS = [
     caseType: "cyclical-mid-cycle",
     label: "Cyclical mid-cycle FCFF",
     modelId: "sector.cyclical.mid-cycle-fcff",
-    inputContract: "cyclical-mid-cycle-case-v1",
+    inputContract: "cyclical-mid-cycle-case-v2",
     companyTypes: ["cyclical"],
     requiredEvidenceIds: ["cyclical.volume-price-cost", "cyclical.sustaining-capex", "cyclical.net-debt"],
     description: "Mid-cycle volume, price, cost, and sustaining-capex FCFF valuation.",
@@ -167,13 +167,13 @@ export class SectorCaseRegistry {
 
 function finiteInputValues(input: SectorCaseInput): readonly number[] {
   switch (input.caseType) {
-    case "utility-rab": return [input.sharesOutstandingCr, input.regulatedRateBaseCr, input.constructionWorkInProgressCr, input.cwipEligibilityPct, input.regulatoryAssetsCr, input.regulatoryLiabilitiesCr, input.regulatedEquityWeight, input.allowedReturnOnEquity, input.costOfEquity, input.terminalGrowth, input.netDebtCr];
-    case "telecom-network": return [input.sharesOutstandingCr, input.subscribersMillions, input.monthlyArpuInr, input.reportedAnnualRevenueCr, input.ebitdaMargin, input.cashTaxRate, input.maintenanceCapexPctRevenue, input.spectrumRenewalCapexPctRevenue, input.costOfOperations, input.terminalGrowth, input.netDebtCr, input.spectrumObligationsCr, input.leaseLiabilitiesCr];
+    case "utility-rab": return [input.sharesOutstandingCr, input.regulatedRateBaseCr, input.constructionWorkInProgressCr, input.cwipEligibilityPct, input.regulatoryAssetsCr, input.regulatoryLiabilitiesCr, input.regulatedEquityWeight, input.allowedReturnOnEquity, input.costOfEquity, input.terminalGrowth, input.netDebtCr, input.minorityClaimCr, input.nonOperatingAssetsCr];
+    case "telecom-network": return [input.sharesOutstandingCr, input.subscribersMillions, input.monthlyArpuInr, input.reportedAnnualRevenueCr, input.ebitdaMargin, input.depreciationPctRevenue, input.cashTaxRate, input.maintenanceCapexPctRevenue, input.spectrumRenewalCapexPctRevenue, input.costOfOperations, input.terminalGrowth, input.netDebtCr, input.spectrumObligationsCr, input.leaseLiabilitiesCr, input.minorityClaimCr, input.nonOperatingAssetsCr];
     case "bank-equity": return [input.sharesOutstandingCr, input.commonBookValueCr, input.sustainableRoe, input.costOfEquity, input.terminalGrowth, input.capitalAdequacyPct, input.minimumCapitalAdequacyPct];
     case "nbfc-funding": return [input.sharesOutstandingCr, input.commonBookValueCr, input.assetsUnderManagementCr, input.sustainableRoa, input.leverage, input.assetYield, input.costOfBorrowing, input.creditCost, input.costOfEquity, input.terminalGrowth, input.capitalAdequacyPct, input.minimumCapitalAdequacyPct, input.requiredCapitalBufferPct];
     case "insurance-embedded-value": return [input.sharesOutstandingCr, input.embeddedValueCr, input.valueOfNewBusinessCr, input.valueOfNewBusinessMultiple, input.solvencyRatioPct, input.minimumSolvencyRatioPct];
     case "conglomerate-sotp": return [input.sharesOutstandingCr, input.conglomerateDiscountPct, input.holdingCompanyNetDebtCr, ...input.segments.flatMap((segment) => [segment.enterpriseValueCr, segment.netDebtCr, segment.minorityInterestCr])];
-    case "cyclical-mid-cycle": return [input.sharesOutstandingCr, input.normalizedVolume, input.midCyclePricePerUnit, input.cashCostPerUnit, input.annualFixedCostsCr, input.sustainingCapexCr, input.cashTaxRate, input.costOfOperations, input.terminalGrowth, input.netDebtCr];
+    case "cyclical-mid-cycle": return [input.sharesOutstandingCr, input.normalizedVolume, input.midCyclePricePerUnit, input.cashCostPerUnit, input.annualFixedCostsCr, input.depreciationCr, input.sustainingCapexCr, input.cashTaxRate, input.costOfOperations, input.terminalGrowth, input.netDebtCr, input.minorityClaimCr, input.nonOperatingAssetsCr];
     case "retail-unit-economics": return [input.sharesOutstandingCr, input.matureStoreCount, input.annualRevenuePerStoreCr, input.storeEbitdaMargin, input.centralCostsCr, input.maintenanceCapexPerStoreCr, input.cashTaxRate, input.costOfOperations, input.terminalGrowth, input.netDebtCr];
   }
 }
@@ -222,13 +222,13 @@ export function evaluateSectorCaseEligibility(
   if (!finiteInputValues(input).every(Number.isFinite)) invalidReasons.push("non-finite-input");
   switch (input.caseType) {
     case "utility-rab":
-      if (!(input.regulatedRateBaseCr > 0) || ![input.constructionWorkInProgressCr, input.regulatoryAssetsCr, input.regulatoryLiabilitiesCr].every(isNonNegative)) invalidReasons.push("utility-balance-input-invalid");
+      if (!(input.regulatedRateBaseCr > 0) || ![input.constructionWorkInProgressCr, input.regulatoryAssetsCr, input.regulatoryLiabilitiesCr, input.minorityClaimCr, input.nonOperatingAssetsCr].every(isNonNegative)) invalidReasons.push("utility-balance-input-invalid");
       if (![input.cwipEligibilityPct, input.regulatedEquityWeight, input.allowedReturnOnEquity, input.costOfEquity].every(isFraction) || !(input.costOfEquity > 0 && input.costOfEquity > input.terminalGrowth)) invalidReasons.push("utility-rate-input-invalid");
       break;
     case "telecom-network":
       if (!(input.subscribersMillions > 0 && input.monthlyArpuInr > 0 && input.reportedAnnualRevenueCr > 0)) invalidReasons.push("telecom-operating-input-invalid");
-      if (![input.ebitdaMargin, input.cashTaxRate, input.maintenanceCapexPctRevenue, input.spectrumRenewalCapexPctRevenue, input.costOfOperations].every(isFraction) || !(input.costOfOperations > 0 && input.costOfOperations > input.terminalGrowth)) invalidReasons.push("telecom-rate-input-invalid");
-      if (![input.netDebtCr, input.spectrumObligationsCr, input.leaseLiabilitiesCr].every(isNonNegative)) invalidReasons.push("telecom-obligation-input-invalid");
+      if (![input.ebitdaMargin, input.depreciationPctRevenue, input.cashTaxRate, input.maintenanceCapexPctRevenue, input.spectrumRenewalCapexPctRevenue, input.costOfOperations].every(isFraction) || !(input.costOfOperations > 0 && input.costOfOperations > input.terminalGrowth)) invalidReasons.push("telecom-rate-input-invalid");
+      if (![input.spectrumObligationsCr, input.leaseLiabilitiesCr, input.minorityClaimCr, input.nonOperatingAssetsCr].every(isNonNegative)) invalidReasons.push("telecom-obligation-input-invalid");
       break;
     case "bank-equity":
       if (!(input.commonBookValueCr > 0) || ![input.sustainableRoe, input.costOfEquity].every(isFraction) || !(input.costOfEquity > 0 && input.costOfEquity > input.terminalGrowth) || !isNonNegative(input.capitalAdequacyPct) || !isNonNegative(input.minimumCapitalAdequacyPct)) invalidReasons.push("bank-economic-input-invalid");
@@ -244,7 +244,7 @@ export function evaluateSectorCaseEligibility(
       if (!isFraction(input.conglomerateDiscountPct) || input.segments.some((segment) => !isNonNegative(segment.enterpriseValueCr))) invalidReasons.push("conglomerate-economic-input-invalid");
       break;
     case "cyclical-mid-cycle":
-      if (![input.normalizedVolume, input.midCyclePricePerUnit, input.cashCostPerUnit, input.annualFixedCostsCr, input.sustainingCapexCr].every(isNonNegative) || ![input.cashTaxRate, input.costOfOperations].every(isFraction) || !(input.costOfOperations > 0 && input.costOfOperations > input.terminalGrowth)) invalidReasons.push("cyclical-economic-input-invalid");
+      if (![input.normalizedVolume, input.midCyclePricePerUnit, input.cashCostPerUnit, input.annualFixedCostsCr, input.depreciationCr, input.sustainingCapexCr, input.minorityClaimCr, input.nonOperatingAssetsCr].every(isNonNegative) || ![input.cashTaxRate, input.costOfOperations].every(isFraction) || !(input.costOfOperations > 0 && input.costOfOperations > input.terminalGrowth)) invalidReasons.push("cyclical-economic-input-invalid");
       break;
     case "retail-unit-economics":
       if (![input.matureStoreCount, input.annualRevenuePerStoreCr, input.centralCostsCr, input.maintenanceCapexPerStoreCr].every(isNonNegative) || ![input.storeEbitdaMargin, input.cashTaxRate, input.costOfOperations].every(isFraction) || !(input.costOfOperations > 0 && input.costOfOperations > input.terminalGrowth)) invalidReasons.push("retail-economic-input-invalid");

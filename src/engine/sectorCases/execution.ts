@@ -13,13 +13,13 @@ import { CURRENT_SECTOR_CASE_REGISTRY, type SectorCaseRegistry } from "./registr
 const BASE_KEYS = ["caseType", "issuerId", "asOf", "companyType", "sharesOutstandingCr", "evidence"] as const;
 
 const NUMBER_FIELDS: Readonly<Record<SectorCaseType, readonly string[]>> = {
-  "utility-rab": ["regulatedRateBaseCr", "constructionWorkInProgressCr", "cwipEligibilityPct", "regulatoryAssetsCr", "regulatoryLiabilitiesCr", "regulatedEquityWeight", "allowedReturnOnEquity", "costOfEquity", "terminalGrowth", "netDebtCr"],
-  "telecom-network": ["subscribersMillions", "monthlyArpuInr", "reportedAnnualRevenueCr", "ebitdaMargin", "cashTaxRate", "maintenanceCapexPctRevenue", "spectrumRenewalCapexPctRevenue", "costOfOperations", "terminalGrowth", "netDebtCr", "spectrumObligationsCr", "leaseLiabilitiesCr"],
+  "utility-rab": ["regulatedRateBaseCr", "constructionWorkInProgressCr", "cwipEligibilityPct", "regulatoryAssetsCr", "regulatoryLiabilitiesCr", "regulatedEquityWeight", "allowedReturnOnEquity", "costOfEquity", "terminalGrowth", "netDebtCr", "minorityClaimCr", "nonOperatingAssetsCr"],
+  "telecom-network": ["subscribersMillions", "monthlyArpuInr", "reportedAnnualRevenueCr", "ebitdaMargin", "depreciationPctRevenue", "cashTaxRate", "maintenanceCapexPctRevenue", "spectrumRenewalCapexPctRevenue", "costOfOperations", "terminalGrowth", "netDebtCr", "spectrumObligationsCr", "leaseLiabilitiesCr", "minorityClaimCr", "nonOperatingAssetsCr"],
   "bank-equity": ["commonBookValueCr", "sustainableRoe", "costOfEquity", "terminalGrowth", "capitalAdequacyPct", "minimumCapitalAdequacyPct"],
   "nbfc-funding": ["commonBookValueCr", "assetsUnderManagementCr", "sustainableRoa", "leverage", "assetYield", "costOfBorrowing", "creditCost", "costOfEquity", "terminalGrowth", "capitalAdequacyPct", "minimumCapitalAdequacyPct", "requiredCapitalBufferPct"],
   "insurance-embedded-value": ["embeddedValueCr", "valueOfNewBusinessCr", "valueOfNewBusinessMultiple", "solvencyRatioPct", "minimumSolvencyRatioPct"],
   "conglomerate-sotp": ["conglomerateDiscountPct", "holdingCompanyNetDebtCr"],
-  "cyclical-mid-cycle": ["normalizedVolume", "midCyclePricePerUnit", "cashCostPerUnit", "annualFixedCostsCr", "sustainingCapexCr", "cashTaxRate", "costOfOperations", "terminalGrowth", "netDebtCr"],
+  "cyclical-mid-cycle": ["normalizedVolume", "midCyclePricePerUnit", "cashCostPerUnit", "annualFixedCostsCr", "depreciationCr", "sustainingCapexCr", "cashTaxRate", "costOfOperations", "terminalGrowth", "netDebtCr", "minorityClaimCr", "nonOperatingAssetsCr"],
   "retail-unit-economics": ["matureStoreCount", "annualRevenuePerStoreCr", "storeEbitdaMargin", "centralCostsCr", "maintenanceCapexPerStoreCr", "cashTaxRate", "costOfOperations", "terminalGrowth", "netDebtCr"],
 };
 

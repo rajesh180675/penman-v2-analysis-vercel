@@ -168,6 +168,8 @@ describe("valuation maturity scorecard", () => {
       costOfEquity: 0.11,
       terminalGrowth: 0.04,
       netDebtCr: 600,
+      minorityClaimCr: 0,
+      nonOperatingAssetsCr: 0,
     };
     const computedUtility = executeSectorCase(utilityInput);
     expect(computedUtility.status).toBe("computed");

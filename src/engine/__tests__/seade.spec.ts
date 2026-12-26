@@ -145,6 +145,7 @@ describe.sequential("SEADE — sector evidence auto-derivation (real data)", () 
       "regulatedRateBaseCr", "constructionWorkInProgressCr", "cwipEligibilityPct",
       "regulatoryAssetsCr", "regulatoryLiabilitiesCr", "regulatedEquityWeight",
       "allowedReturnOnEquity", "costOfEquity", "terminalGrowth", "netDebtCr",
+      "minorityClaimCr", "nonOperatingAssetsCr",
     ] as const) {
       expect(prov[field], `missing provenance for ${field}`).toBeDefined();
       expect(prov[field]!.formula.length).toBeGreaterThan(0);
@@ -152,6 +153,40 @@ describe.sequential("SEADE — sector evidence auto-derivation (real data)", () 
     }
     // Rate base must be a direct observation (high confidence).
     expect(prov["regulatedRateBaseCr"]!.confidence).toBe("high");
+    // The allowed return is the regulation's, cited; no longer a 15% prior.
+    expect(prov["allowedReturnOnEquity"]!.priorUsed).toBeNull();
+    expect(prov["allowedReturnOnEquity"]!.sourceFields).toEqual(["cerc:tariff-regulations-2024:reg-30(2)"]);
+    const inputs = res.derived!.inputs;
+    if (inputs.caseType !== "utility-rab") throw new Error("case mismatch");
+    expect(inputs.allowedReturnOnEquity).toBe(0.155);
+    expect(inputs.evidence["utility.tariff-return"]).toContain("cerc:tariff-regulations-2024:reg-30(2)");
+    // Outside a run, ke and g are config priors, and the evidence says so.
+    expect(inputs.evidence["utility.tariff-return"]).toContain("seade:prior:config-ke-g");
+    // NTPC's book minority (₹7,051 Cr) is bridged out of the common holders' value.
+    expect(inputs.minorityClaimCr).toBeGreaterThan(7_000);
+  });
+
+  it("values a utility at the run's ke and g when the run supplies them", () => {
+    if (!powergrid) return;
+    const runValuation = { ke: 0.0955, kw: 0.08, terminalGrowth: 0.03, minorityClaimCr: 0, nonOperatingAssetsCr: 0, source: "test run" };
+    const res = deriveSectorCase({
+      issuerId: "POWERGRID", companyType: "utility",
+      periods: powergrid.periods, config: powergrid.config, sharesOutstandingCr: powergrid.shares,
+      runValuation,
+    });
+    const inputs = res.derived!.inputs;
+    if (inputs.caseType !== "utility-rab") throw new Error("case mismatch");
+    expect(inputs.costOfEquity).toBe(0.0955);
+    const dear = deriveSectorCase({
+      issuerId: "POWERGRID", companyType: "utility",
+      periods: powergrid.periods, config: powergrid.config, sharesOutstandingCr: powergrid.shares,
+      runValuation: { ...runValuation, ke: 0.28 },
+    }).derived!.inputs;
+    if (dear.caseType !== "utility-rab") throw new Error("case mismatch");
+    expect(dear.costOfEquity).toBe(0.28);
+    expect(inputs.terminalGrowth).toBe(0.03);
+    expect(inputs.evidence["utility.tariff-return"]).toContain("run:base-case:ke-g");
+    expect(res.derived!.provenance["costOfEquity"]!.priorUsed).toBeNull();
   });
 
   it("telecom derivation returns insufficient-evidence (not a fabricated input) when subscriber/ARPU is unobservable", () => {
@@ -165,6 +200,14 @@ describe.sequential("SEADE — sector evidence auto-derivation (real data)", () 
     expect(res.derived!.derivationStatus).toBe("insufficient-evidence");
     expect(res.derived!.missingEvidence).toContain("telecom.subscriber-arpu");
     expect(res.onboardingRow.status).toBe("blocked");
+    // The rest of the bridge is still derived and recorded: net debt excludes
+    // the leases inside NFO, which the bridge subtracts on their own line.
+    const prov = res.derived!.provenance;
+    expect(prov["netDebtCr"]!.sourceFields).toEqual(["bs.NFO", "bs.FO_LeaseLiabilities"]);
+    expect(prov["leaseLiabilitiesCr"]!.confidence).toBe("high");
+    expect(prov["ebitdaMargin"]!.sourceFields).toContain("cu.UOI");
+    expect(prov["depreciationPctRevenue"]!.confidence).toBe("high");
+    expect(prov["costOfOperations"]!.priorUsed).toBe("config-kw-prior");
   });
 
   it("returns null derived and a not-applicable onboarding row for an unsupported company type", () => {
@@ -212,27 +255,81 @@ describe.sequential("SEADE — sector evidence auto-derivation (real data)", () 
     expect(JSON.stringify(a.derived?.inputs)).toBe(JSON.stringify(b.derived?.inputs));
   });
 
-  it("heavily-leveraged cyclicals (TATASTEEL, M&M) derive ready inputs but the calculator blocks non-positive equity honestly", () => {
-    // Mid-cycle FCFF DCF on these companies genuinely cannot cover their net
-    // debt load — a real economic signal. SEADE derives the input (ready) and
-    // the calculator fail-closed blocks the non-positive output. This is the
-    // honest outcome: we surface the blocked guard, we do not suppress it.
-    for (const [ticker, fx] of [["TATASTEEL", tatasteel], ["M&M", mm]] as const) {
+  it("values a cyclical at today's revenue on its through-cycle margins, not a median of nominal history", () => {
+    // The median of fifteen years of nominal Sales was a decade-old business:
+    // UltraTech ₹30,979 Cr against ₹75,955 Cr filed for FY2025, valued at ₹158
+    // a share against a ₹11,797 price.
+    for (const [ticker, fx] of [["ULTRACEMCO", ultracemco], ["M&M", mm]] as const) {
       if (!fx) continue;
       const res = deriveSectorCase({
         issuerId: ticker, companyType: "cyclical",
         periods: fx.periods, config: fx.config, sharesOutstandingCr: fx.shares,
       });
       expect(res.derived!.derivationStatus).toBe("ready");
+      const inputs = res.derived!.inputs;
+      if (inputs.caseType !== "cyclical-mid-cycle") throw new Error("case mismatch");
+      const latestSales = fx.periods.at(-1)!.is.Sales;
+      expect(inputs.normalizedVolume).toBe(latestSales);
+      expect(inputs.depreciationCr).toBeGreaterThan(0);
+      expect(inputs.depreciationCr).toBeLessThan(latestSales);
       const modelId = CURRENT_SECTOR_CASE_REGISTRY.require(res.derived!.caseType).modelId;
-      const exec = executeCatalogSectorCase({ modelId, input: res.derived!.inputs });
-      // The output guard must block (negative equity) — not compute a bad number.
-      expect(exec.status).toBe("blocked");
-      if (exec.status === "blocked" && exec.caseResult) {
-        const failedIds = exec.caseResult.guardResults.filter((g) => g.status === "failed").map((g) => g.guardId);
-        expect(failedIds).toContain("output.finite-valuation");
-      }
+      const exec = executeCatalogSectorCase({ modelId, input: inputs });
+      expect(exec.status, `${ticker}: ${exec.reasonCodes.join(", ")}`).toBe("computed");
     }
+  });
+
+  it("blocks Tata Steel on its equity bridge, not on its cash flow", () => {
+    // At its 15-year median core EBITDA margin (11.2%) and capex intensity
+    // (7.4%), Tata Steel's mid-cycle FCFF is positive but its enterprise value
+    // falls short of ₹94,034 Cr of net debt; the run's own base case values
+    // the equity at ₹24 a share. Only the published-value guard may fail.
+    if (!tatasteel) return;
+    const res = deriveSectorCase({
+      issuerId: "TATASTEEL", companyType: "cyclical",
+      periods: tatasteel.periods, config: tatasteel.config, sharesOutstandingCr: tatasteel.shares,
+    });
+    const modelId = CURRENT_SECTOR_CASE_REGISTRY.require(res.derived!.caseType).modelId;
+    const exec = executeCatalogSectorCase({ modelId, input: res.derived!.inputs });
+    expect(exec.status).toBe("blocked");
+    const failed = exec.caseResult?.guardResults.filter((g) => g.status === "failed").map((g) => g.guardId);
+    expect(failed).toEqual(["output.finite-valuation"]);
+  });
+
+  it("discounts a cyclical's FCFF at the run's kw and bridges the run's minority claim and carved stake", () => {
+    if (!tatasteel) return;
+    const runValuation = { ke: 0.12, kw: 0.0925, terminalGrowth: 0.03, minorityClaimCr: 1_234, nonOperatingAssetsCr: 567, source: "test run" };
+    const res = deriveSectorCase({
+      issuerId: "TATASTEEL", companyType: "cyclical",
+      periods: tatasteel.periods, config: tatasteel.config, sharesOutstandingCr: tatasteel.shares,
+      runValuation,
+    });
+    const inputs = res.derived!.inputs;
+    if (inputs.caseType !== "cyclical-mid-cycle") throw new Error("case mismatch");
+    expect(inputs.costOfOperations).toBe(0.0925);
+    expect(inputs.terminalGrowth).toBe(0.03);
+    expect(inputs.minorityClaimCr).toBe(1_234);
+    expect(inputs.nonOperatingAssetsCr).toBe(567);
+    expect(res.derived!.provenance["costOfOperations"]!.sourceFields).toEqual(["run.base.kw"]);
+
+    // Without a run the config's kw stands in, flagged as a prior: never ke.
+    const bare = deriveSectorCase({
+      issuerId: "TATASTEEL", companyType: "cyclical",
+      periods: tatasteel.periods, config: tatasteel.config, sharesOutstandingCr: tatasteel.shares,
+    });
+    expect(bare.derived!.provenance["costOfOperations"]!.priorUsed).toBe("config-kw-prior");
+
+    // A run's rate is used as resolved, outside any band: the resolver accepts
+    // kw up to 50%, and a clamp here would value at a rate the provenance
+    // still credits to the run. The case's own guards judge it.
+    const dear = deriveSectorCase({
+      issuerId: "TATASTEEL", companyType: "cyclical",
+      periods: tatasteel.periods, config: tatasteel.config, sharesOutstandingCr: tatasteel.shares,
+      runValuation: { ...runValuation, kw: 0.30, terminalGrowth: -0.03 },
+    });
+    const dearInputs = dear.derived!.inputs;
+    if (dearInputs.caseType !== "cyclical-mid-cycle") throw new Error("case mismatch");
+    expect(dearInputs.costOfOperations).toBe(0.30);
+    expect(dearInputs.terminalGrowth).toBe(-0.03);
   });
 
   it("cyclical provenance records mid-cycle normalization rule and covers all input fields", () => {
@@ -244,13 +341,15 @@ describe.sequential("SEADE — sector evidence auto-derivation (real data)", () 
     expect(res.derived!.derivationStatus).toBe("ready");
     const prov = res.derived!.provenance;
     for (const field of [
-      "normalizedVolume", "cashCostPerUnit", "annualFixedCostsCr",
+      "normalizedVolume", "cashCostPerUnit", "annualFixedCostsCr", "depreciationCr",
       "sustainingCapexCr", "cashTaxRate", "costOfOperations", "terminalGrowth", "netDebtCr",
+      "minorityClaimCr", "nonOperatingAssetsCr",
     ] as const) {
       expect(prov[field], `missing provenance for ${field}`).toBeDefined();
       expect(prov[field]!.formula.length).toBeGreaterThan(0);
     }
-    // Volume must record the median-Sales mid-cycle normalization rule.
-    expect(prov["normalizedVolume"]!.formula).toMatch(/median Sales/i);
+    // Volume is today's scale; the cycle normalizes the margin.
+    expect(prov["normalizedVolume"]!.formula).toMatch(/latest-period Sales/i);
+    expect(prov["annualFixedCostsCr"]!.formula).toMatch(/median core EBITDA margin/i);
   });
 });

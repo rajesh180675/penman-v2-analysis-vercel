@@ -70,11 +70,15 @@ function utilityCalculation(input: Extract<SectorCaseInput, { caseType: "utility
     terminalSpreadGuard(input.costOfEquity, input.terminalGrowth),
     positiveGuard("utility.positive-equity-cash-flow", distributableEquityCashFlow, "Distributable regulated equity cash flow"),
   ];
-  const equityValueCr = distributableEquityCashFlow * (1 + input.terminalGrowth) / (input.costOfEquity - input.terminalGrowth);
+  // Year-end regulated equity times the allowed return is already next year's
+  // earnings, so the flow is not grown again: value = B(ROE − g)/(ke − g), the
+  // bank case's justified price-to-book. A further (1 + g) counted a year twice.
+  const regulatedEquityValueCr = distributableEquityCashFlow / (input.costOfEquity - input.terminalGrowth);
+  const equityValueCr = regulatedEquityValueCr - input.minorityClaimCr + input.nonOperatingAssetsCr;
   return {
-    enterpriseValueCr: equityValueCr + input.netDebtCr,
+    enterpriseValueCr: regulatedEquityValueCr + input.netDebtCr,
     equityValueCr,
-    diagnostics: { effectiveRateBase, regulatedEquity, retention, distributableEquityCashFlow },
+    diagnostics: { effectiveRateBase, regulatedEquity, retention, distributableEquityCashFlow, regulatedEquityValueCr },
     guards,
   };
 }
@@ -84,9 +88,12 @@ function telecomCalculation(input: Extract<SectorCaseInput, { caseType: "telecom
   const subscriberRevenueCr = input.subscribersMillions * input.monthlyArpuInr * 1.2;
   const revenueBridgeResidualPct = (subscriberRevenueCr - input.reportedAnnualRevenueCr) / Math.max(input.reportedAnnualRevenueCr, 1);
   const ebitdaCr = input.reportedAnnualRevenueCr * input.ebitdaMargin;
+  const depreciationCr = input.reportedAnnualRevenueCr * input.depreciationPctRevenue;
   const maintenanceCapexCr = input.reportedAnnualRevenueCr * input.maintenanceCapexPctRevenue;
   const spectrumRenewalCapexCr = input.reportedAnnualRevenueCr * input.spectrumRenewalCapexPctRevenue;
-  const normalizedFcffCr = ebitdaCr * (1 - input.cashTaxRate) - maintenanceCapexCr - spectrumRenewalCapexCr;
+  // Tax falls on operating profit after depreciation (none on a loss).
+  const operatingTaxCr = Math.max(0, ebitdaCr - depreciationCr) * input.cashTaxRate;
+  const normalizedFcffCr = ebitdaCr - operatingTaxCr - maintenanceCapexCr - spectrumRenewalCapexCr;
   const guards = [
     positiveGuard("telecom.positive-subscribers", input.subscribersMillions, "Subscribers"),
     positiveGuard("telecom.positive-arpu", input.monthlyArpuInr, "ARPU"),
@@ -96,11 +103,12 @@ function telecomCalculation(input: Extract<SectorCaseInput, { caseType: "telecom
     positiveGuard("telecom.positive-normalized-fcff", normalizedFcffCr, "Normalized telecom FCFF"),
   ];
   const enterpriseValueCr = normalizedFcffCr * (1 + input.terminalGrowth) / (input.costOfOperations - input.terminalGrowth);
-  const equityValueCr = enterpriseValueCr - input.netDebtCr - input.spectrumObligationsCr - input.leaseLiabilitiesCr;
+  const equityValueCr = enterpriseValueCr - input.netDebtCr - input.spectrumObligationsCr - input.leaseLiabilitiesCr
+    - input.minorityClaimCr + input.nonOperatingAssetsCr;
   return {
     enterpriseValueCr,
     equityValueCr,
-    diagnostics: { subscriberRevenueCr, revenueBridgeResidualPct, ebitdaCr, maintenanceCapexCr, spectrumRenewalCapexCr, normalizedFcffCr },
+    diagnostics: { subscriberRevenueCr, revenueBridgeResidualPct, ebitdaCr, depreciationCr, operatingTaxCr, maintenanceCapexCr, spectrumRenewalCapexCr, normalizedFcffCr },
     guards,
   };
 }
@@ -167,7 +175,10 @@ function cyclicalCalculation(input: Extract<SectorCaseInput, { caseType: "cyclic
   const revenueCr = input.normalizedVolume * input.midCyclePricePerUnit;
   const variableCostCr = input.normalizedVolume * input.cashCostPerUnit;
   const midCycleEbitdaCr = revenueCr - variableCostCr - input.annualFixedCostsCr;
-  const normalizedFcffCr = midCycleEbitdaCr * (1 - input.cashTaxRate) - input.sustainingCapexCr;
+  // Tax falls on operating profit after depreciation (none on a loss); taxing
+  // EBITDA itself charged t × depreciation that no company pays.
+  const operatingTaxCr = Math.max(0, midCycleEbitdaCr - input.depreciationCr) * input.cashTaxRate;
+  const normalizedFcffCr = midCycleEbitdaCr - operatingTaxCr - input.sustainingCapexCr;
   const guards = [
     positiveGuard("cyclical.positive-volume", input.normalizedVolume, "Normalized volume"),
     guard("cyclical.positive-unit-margin", input.midCyclePricePerUnit > input.cashCostPerUnit, input.midCyclePricePerUnit - input.cashCostPerUnit, "> 0", "Mid-cycle price must exceed cash cost."),
@@ -175,7 +186,8 @@ function cyclicalCalculation(input: Extract<SectorCaseInput, { caseType: "cyclic
     positiveGuard("cyclical.positive-mid-cycle-fcff", normalizedFcffCr, "Mid-cycle FCFF"),
   ];
   const enterpriseValueCr = normalizedFcffCr * (1 + input.terminalGrowth) / (input.costOfOperations - input.terminalGrowth);
-  return { enterpriseValueCr, equityValueCr: enterpriseValueCr - input.netDebtCr, diagnostics: { revenueCr, variableCostCr, midCycleEbitdaCr, normalizedFcffCr }, guards };
+  const equityValueCr = enterpriseValueCr - input.netDebtCr - input.minorityClaimCr + input.nonOperatingAssetsCr;
+  return { enterpriseValueCr, equityValueCr, diagnostics: { revenueCr, variableCostCr, midCycleEbitdaCr, operatingTaxCr, normalizedFcffCr }, guards };
 }
 
 function retailCalculation(input: Extract<SectorCaseInput, { caseType: "retail-unit-economics" }>): CalculationOutput {
