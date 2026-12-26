@@ -53,7 +53,7 @@ import { sectorRelativePB } from "./sectorMultiples";
  */
 
 export function computeBankValuation(
-  metrics: BankPeriodMetrics[],
+  filedMetrics: BankPeriodMetrics[],
   cfg: EngineConfig,
   marketCap: number | null = null,
   payoutRatio: number | null = null,
@@ -61,7 +61,7 @@ export function computeBankValuation(
   isNbfc: boolean = false,
   packs?: SuppliedMarketPacks,
 ): BankValuationBundle {
-  if (metrics.length === 0) {
+  if (filedMetrics.length === 0) {
     const skip = skipped("no bank metrics provided");
     return {
       sustainableROE: null,
@@ -81,6 +81,13 @@ export function computeBankValuation(
 
   const costOfCapital = resolveCostOfCapitalFromConfig({ config: cfg, ...packs });
   const ke = costOfCapital.ke;
+  // Every model values the parent's shareholders: their book and their
+  // profit, the minority's share out, as the per-share division assumes.
+  const metrics = filedMetrics.map((m) => ({
+    ...m,
+    totalEquity: m.shareholdersEquity ?? m.totalEquity,
+    pat: m.profitAttributable ?? m.pat,
+  }));
   const originalG = cfg.terminal_growth_rate ?? DEFAULT_TERMINAL_GROWTH;
 
   // Phase D2 — apply CRAR-buffer governor for NBFCs so all downstream
