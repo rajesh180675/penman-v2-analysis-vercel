@@ -29,6 +29,13 @@ export default async function handler(request, response) {
     return;
   }
 
+  // The operator's switch (AUDIT_RUN_INSPECTOR_ENABLED=false). It was parsed
+  // and echoed back in `governance`, and the inspector served timelines anyway.
+  if (!getAuditGovernanceConfig().runInspectorEnabled) {
+    response.status(404).json({ error: "The run inspector is disabled." });
+    return;
+  }
+
   const runId = typeof request.query?.runId === "string" ? sanitizePathSegment(request.query.runId) : null;
   if (!runId) {
     response.status(400).json({ error: "runId is required." });
