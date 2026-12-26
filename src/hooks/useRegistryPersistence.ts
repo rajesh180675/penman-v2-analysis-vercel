@@ -46,7 +46,7 @@ export interface RegistryPersistenceState {
   /** True after the initial shared-registry fetch resolves (success or fail). */
   comparisonRegistryHydrated: boolean;
   /** Status of the most recent shared-registry call (read or write). */
-  sharedRegistryStatus: SharedApiResult<CompanyRegistry> | null;
+  sharedRegistryStatus: SharedApiResult<unknown> | null;
 }
 
 /**
@@ -64,7 +64,7 @@ export function useRegistryPersistence(
 ): RegistryPersistenceState {
   const { localWriteDelayMs = 250, remoteSyncDelayMs = 600 } = options;
   const [comparisonRegistryHydrated, setComparisonRegistryHydrated] = useState(false);
-  const [sharedRegistryStatus, setSharedRegistryStatus] = useState<SharedApiResult<CompanyRegistry> | null>(null);
+  const [sharedRegistryStatus, setSharedRegistryStatus] = useState<SharedApiResult<unknown> | null>(null);
 
   // 1. Hydrate on mount: per-user KV snapshot first (cross-device,
   //    beats the local fallback), then the shared cross-tenant registry.
@@ -82,7 +82,7 @@ export function useRegistryPersistence(
       // 1b. Shared cross-tenant registry (separate surface, unchanged).
       const result = await fetchSharedComparisonRegistryWithStatus();
       if (cancelled) return;
-      setSharedRegistryStatus(result as SharedApiResult<CompanyRegistry>);
+      setSharedRegistryStatus(result);
       if (result.data) {
         setRegistry((prev) => mergeCompanyRegistries(prev, result.data as CompanyRegistry));
       }
@@ -108,13 +108,12 @@ export function useRegistryPersistence(
   useEffect(() => {
     if (!comparisonRegistryHydrated || Object.keys(registry.companies).length === 0) return;
     const timer = window.setTimeout(() => {
-      void syncSharedComparisonRegistryWithStatus(registry).then((result) => {
-        setSharedRegistryStatus(result as SharedApiResult<CompanyRegistry>);
+      void syncSharedComparisonRegistryWithStatus(registry).then(({ writtenRegistry, ...status }) => {
+        setSharedRegistryStatus(status);
         // The sync wrote a merge with companies this tab did not hold. Take
         // them in, or the next write (now at a current version) sends the
         // local registry alone and drops them.
-        const written = result.writtenRegistry;
-        if (written) setRegistry((prev) => mergeCompanyRegistries(prev, written));
+        if (writtenRegistry) setRegistry((prev) => mergeCompanyRegistries(prev, writtenRegistry));
       });
     }, remoteSyncDelayMs);
     return () => window.clearTimeout(timer);
