@@ -42,6 +42,24 @@ async function findDescriptor(runId, pathname, filename) {
   return null;
 }
 
+/**
+ * An artifact pathname is the run's artifact prefix plus ONE filename segment
+ * of the characters uploads.js writes (sanitizePathSegment). A prefix check
+ * alone let `audit-runs/<run>/artifacts/../../../research-store/…` through:
+ * @vercel/blob joins the pathname into a URL and fetch collapses the dot
+ * segments, so a self-issued run token read any private blob. The local twin
+ * (server/store/auditArtifacts.ts, localArtifactFilename) already refused it.
+ */
+export function isRunArtifactPathname(runId, pathname) {
+  const prefix = buildAuditPath(runId, "artifacts", "");
+  if (!pathname.startsWith(prefix)) return false;
+  const filename = pathname.slice(prefix.length);
+  return filename.length > 0
+    && filename.length < 128
+    && /^[a-zA-Z0-9._-]+$/.test(filename)
+    && !filename.includes("..");
+}
+
 export default async function handler(request, response) {
   if (!isAuditConfigured()) {
     response.status(503).json({ error: "Audit storage is not configured. Set BLOB_READ_WRITE_TOKEN on Vercel." });
@@ -54,7 +72,7 @@ export default async function handler(request, response) {
   }
   const runId = typeof request.query?.runId === "string" ? sanitizePathSegment(request.query.runId) : null;
   const pathname = typeof request.query?.pathname === "string" ? request.query.pathname : null;
-  if (!runId || !pathname || !pathname.startsWith(buildAuditPath(runId, "artifacts", ""))) {
+  if (!runId || !pathname || !isRunArtifactPathname(runId, pathname)) {
     response.status(400).json({ error: "A valid runId and run-scoped artifact pathname are required." });
     return;
   }

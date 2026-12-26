@@ -85,4 +85,20 @@ describe("production audit artifact handler", () => {
     expect(response.statusCode).toBe(401);
     expect(blob.get).toHaveBeenCalledTimes(1);
   });
+
+  it.each([
+    `audit-runs/${RUN_ID}/artifacts/../../../research-store/comparison-registry/latest.json`,
+    `audit-runs/${RUN_ID}/artifacts/..%2f..%2fresearch-store/companies/TCS/profile.json`,
+    `audit-runs/${RUN_ID}/artifacts/%2e%2e/%2e%2e/other-run/artifacts/x.json.gz`,
+    `audit-runs/${RUN_ID}/artifacts/..\\..\\research-store\\comparison-registry\\latest.json`,
+    `audit-runs/${RUN_ID}/artifacts/nested/analysis-snapshot-abc.json.gz`,
+    `audit-runs/${RUN_ID}/artifacts/..`,
+    `audit-runs/${RUN_ID}/artifacts/`,
+  ])("refuses a pathname that leaves the run's artifact folder: %s", async (pathname) => {
+    const response = responseHarness();
+    await handler(request({ runId: RUN_ID, pathname, download: "1" }), response);
+    expect(response.statusCode).toBe(400);
+    // Refused before the run's access manifest or any blob is read.
+    expect(blob.get).not.toHaveBeenCalled();
+  });
 });
