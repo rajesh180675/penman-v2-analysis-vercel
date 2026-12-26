@@ -31,7 +31,7 @@ import {
   loadComparisonRegistryFromKv,
   saveComparisonRegistryToKv,
 } from "../lib/comparisonRegistryKv";
-import { mergeCompanyRegistries } from "../lib/companyRegistrySnapshot";
+import { mergeCompanyRegistries, reconcileWrittenRegistry } from "../lib/companyRegistrySnapshot";
 import type { SharedApiResult } from "../lib/sharedResearchApi";
 import type { CompanyRegistry } from "../engine/types";
 
@@ -112,8 +112,9 @@ export function useRegistryPersistence(
         setSharedRegistryStatus(status);
         // The sync wrote a merge with companies this tab did not hold. Take
         // them in, or the next write (now at a current version) sends the
-        // local registry alone and drops them.
-        if (writtenRegistry) setRegistry((prev) => mergeCompanyRegistries(prev, writtenRegistry));
+        // local registry alone and drops them, but keep any record edited
+        // while the write was in flight (reconciled against what was sent).
+        if (writtenRegistry) setRegistry((prev) => reconcileWrittenRegistry(prev, registry, writtenRegistry));
       });
     }, remoteSyncDelayMs);
     return () => window.clearTimeout(timer);

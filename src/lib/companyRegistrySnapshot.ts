@@ -125,3 +125,34 @@ export function mergeCompanyRegistries(current: CompanyRegistry, incoming: Compa
   }
   return { companies: nextCompanies };
 }
+
+/**
+ * Takes the merge a sync wrote into local state without undoing what changed
+ * locally while the write was in flight. `submitted` is the registry the sync
+ * was given; `written` is what it stored (theirs merged with `submitted`).
+ *
+ * - A company the tab did not submit came from the shared side: it is added,
+ *   or merged under a local record that appeared meanwhile (the local one
+ *   winning a tie).
+ * - A submitted company still holding the record it was submitted with takes
+ *   the written one, which may carry the shared side's newer run.
+ * - A submitted company edited or removed since is left as the tab has it. A
+ *   plain merge would hand a tie to the stale written record (an upload stored
+ *   with no envelope, against the same-length record submitted before it).
+ */
+export function reconcileWrittenRegistry(
+  local: CompanyRegistry,
+  submitted: CompanyRegistry,
+  written: CompanyRegistry,
+): CompanyRegistry {
+  const companies = { ...local.companies };
+  for (const [companyId, writtenRecord] of Object.entries(written.companies)) {
+    const localRecord = companies[companyId];
+    if (!Object.prototype.hasOwnProperty.call(submitted.companies, companyId)) {
+      companies[companyId] = localRecord ? mergeCompanyRecord(writtenRecord, localRecord) : writtenRecord;
+    } else if (localRecord !== undefined && localRecord === submitted.companies[companyId]) {
+      companies[companyId] = writtenRecord;
+    }
+  }
+  return { companies };
+}
