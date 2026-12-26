@@ -1,6 +1,6 @@
 # Valuation Maturity Scorecard
 
-Generated: 2026-12-26T21:28:28.455Z
+Generated: 2026-12-26T22:19:08.458Z
 Schema: `2026-06-valuation-maturity-v2`
 Overall score: **8.7/10** (reviewer-ready)
 Audited corpus: 33 companies; total weight 100
@@ -36,8 +36,8 @@ These rows should count against maturity until the missing contract is implement
 | Cross-paradigm independence | 12 | 8.9 | strong | 33 audited rows assessed for contributing valuation lenses; Model sets: VCC+SOTP+EPV+CASH_DCF, VCC+EPV+CASH_DCF, PB+ERI+DDM+P/AUM+ROA×LevRI, PB+ERI+DDM+ROA×LevRI +3 more; Triangulation methods: accrual-riv, cash-fcff-dcf, bank-pb, bank-eri +5 more; Independent lens groups: accrual-history, cash-statement, fi-asset-market-multiple, fi-book-residual-income +2 more | 2/33 audited rows still rely on a single valuation spine; 2/33 audited rows lack triangulation/independence evidence |
 | Traceability/reconciliation/fail-closed gates | 16 | 9.3 | strong | Rigor levels: production-ready, valuation-eligible, economically-plausible, structurally-reconciled; Valuation readiness statuses: production-ready, guarded, unknown, warning; 12/33 audited rows reached production-ready rigor | 2 rows lack valuation readiness evidence |
 | Data freshness/source tieout | 10 | 10.0 | strong | 33/33 audited rows have parsed periods; 33/33 audited rows expose latest period labels; 33/33 audited rows carry hashed source lineage; 33/33 audited rows carry fresh timestamped market evidence | — |
-| Workbook/reviewer defensibility | 10 | 9.5 | strong | Shared trust envelope is surfaced across core UI/report tabs; Audit CLI now emits family, strategy, status class, and taxonomy outcome for each row; Reviewer pack parity checkpoint now passes when source lineage, market freshness, parser fidelity, and independent valuation evidence are all present | — |
-| Engineering/release quality | 10 | 8.5 | strong | Audit harness completed 33 rows with 0 CALC_ERROR outcomes; Repository exposes validate, release validation, golden tests, and all-company audit scripts | — |
+| Workbook/reviewer defensibility | 10 | 8.2 | guarded | Shared trust envelope is surfaced across core UI/report tabs; Audit CLI emits family, strategy, status class, and taxonomy outcome for each row; 27/33 audited rows carry complete reviewer-pack parity evidence (source lineage, market freshness, parser fidelity, two independent valuation evidence groups) | 6 rows lack reviewer-pack parity evidence: DMART, CHOLAFIN, GRASIM, PAYTM, RELIANCE, IDEA |
+| Engineering/release quality | 10 | 10.0 | strong | Audit harness completed 33 rows with 0 CALC_ERROR outcomes; Pinned packs at 2026-12-26: fresh, with more than the lint's lead of headroom; Generated model catalog matches the registry | — |
 
 ## Audit Outcomes
 

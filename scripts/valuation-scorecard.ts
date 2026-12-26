@@ -19,8 +19,13 @@ import {
 import {
   buildValuationMaturityScorecard,
   renderScorecardMarkdown,
+  type ScorecardReleaseEvidence,
   type ValuationScorecardAuditRow,
 } from "./lib/valuationMaturityScorecard";
+import { checkPackFreshness } from "../src/engine/marketPacks/packFreshness";
+import { INDIA_MACRO_PACK } from "../src/engine/marketPacks/indiaMacroPack";
+import { INDIA_EQUITY_BETA_PACK } from "../src/engine/marketPacks/indiaEquityBetaPack";
+import { CURRENT_MODEL_REGISTRY, generateModelCatalogMarkdown } from "../src/engine/modelCatalog/index";
 
 const __dirname = fileURLToPath(new URL(".", import.meta.url));
 const PROJECT_ROOT = resolve(__dirname, "..");
@@ -116,6 +121,22 @@ function toScorecardRow(result: Awaited<ReturnType<typeof auditCompanyRun>>): Va
   };
 }
 
+/** The two repository checks CI runs as lints, computed by the same functions. */
+function releaseEvidence(): ScorecardReleaseEvidence {
+  const asOf = new Date().toISOString().slice(0, 10);
+  const problems = checkPackFreshness({ macroPack: INDIA_MACRO_PACK, betaPack: INDIA_EQUITY_BETA_PACK, analysisAsOf: asOf })
+    .map((finding) => `[${finding.severity}] ${finding.detail}`);
+  const normalize = (value: string) => value.replace(/\r\n/g, "\n").trimEnd();
+  let modelCatalogFresh: boolean;
+  try {
+    const actual = readFileSync(join(PROJECT_ROOT, "docs", "generated", "valuation-model-catalog.md"), "utf-8");
+    modelCatalogFresh = normalize(actual) === normalize(generateModelCatalogMarkdown(CURRENT_MODEL_REGISTRY));
+  } catch {
+    modelCatalogFresh = false;
+  }
+  return { packFreshness: { asOf, problems }, modelCatalogFresh };
+}
+
 async function run(): Promise<void> {
   const args = parseArgs(process.argv.slice(2));
   const registry = loadRegistry();
@@ -127,7 +148,7 @@ async function run(): Promise<void> {
     rows.push(toScorecardRow(result));
   }
 
-  const scorecard = buildValuationMaturityScorecard(rows);
+  const scorecard = buildValuationMaturityScorecard(rows, { releaseEvidence: releaseEvidence() });
   if (args.format === "json") {
     console.log(JSON.stringify(scorecard, null, 2));
   } else {
