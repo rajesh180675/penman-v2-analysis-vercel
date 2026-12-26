@@ -65,17 +65,18 @@ export const INDIA_ERP_BASIS = "ratings-based" as const;
  * inflation-differential adjustment on top.
  */
 export const INDIA_MACRO_PACK: MacroPack = {
-  asOf: "2026-11-10",
+  asOf: "2026-12-25",
   riskFreeRate: {
-    // India 10-year benchmark G-Sec, the 2026-11-09 close (7.156%; 7.195% and
-    // 7.169% the two sessions before, down from 7.412% on 2026-10-30). A
-    // second report of the same date reads two basis points higher: 7.18% on
-    // 2026-11-09, up 0.01 from the session before, per Trading Economics. The
-    // two agreed to the basis point at the last pin, so the gap is theirs on
-    // this date, not a misread; the value pinned is the source named below.
-    // Previous pin: 7.48% at 2026-10-26 (two weeks into its 30-day window).
-    value: 0.0716,
-    asOf: "2026-11-09",
+    // India 10-year benchmark G-Sec, the 2026-12-24 close (7.268%; 7.238% and
+    // 7.287% the two sessions before). 2026-12-25 was a market holiday, so
+    // this is the last completed session. A second report reads 7.24% on
+    // 2026-12-18 per Trading Economics, against 7.214% here on the same day:
+    // the same few-basis-point gap between the two as at the last pin, so the
+    // value pinned is the source named below.
+    // Previous pin: 7.16% at 2026-11-09. It lapsed on 2026-12-10, and from
+    // 2026-12-03 the pack-freshness lint failed main and every PR.
+    value: 0.0727,
+    asOf: "2026-12-24",
     source: "India 10Y benchmark G-Sec yield, per Investing.com historical data (investing.com/rates-bonds/india-10-year-bond-yield-historical-data)",
   },
   equityRiskPremium: {

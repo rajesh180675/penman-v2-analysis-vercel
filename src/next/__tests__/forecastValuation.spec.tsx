@@ -37,7 +37,7 @@ async function commandCenter(folder: string, type: CompanyType, price: number): 
   const buf = readFileSync(join(process.cwd(), "public", "data", "companies", folder, `${folder}.zip`));
   const parsed = await parseCapitalineZip(new Uint8Array(buf.buffer, buf.byteOffset, buf.byteLength), { companyId: folder });
   const config = { ...DEFAULT_CONFIG, company_type: type, market_price: INRAbsolute(price) };
-  return buildValuationCommandCenter({ data: processCompanyDataFull(parsed.periods, config).periods, config, ...ACTIVE_MARKET_PACKS, analysisAsOf: "2026-11-10" });
+  return buildValuationCommandCenter({ data: processCompanyDataFull(parsed.periods, config).periods, config, ...ACTIVE_MARKET_PACKS, analysisAsOf: "2026-12-25" });
 }
 
 beforeAll(async () => {
@@ -313,7 +313,7 @@ describe("Forecast section", () => {
 });
 
 describe("Verdict — what would change our mind", () => {
-  it("says a growth or margin break-even moves every forecast year, and sets terminal growth against the riskless rate", () => {
+  it("says a growth or margin break-even moves every forecast year, and sets terminal growth against the riskless rate", async () => {
     const cc = built.TCS!;
     const results = solveBreakEvens(cc);
     const at = (driver: string) => results.find((r) => r.driver === driver)!;
@@ -324,15 +324,24 @@ describe("Verdict — what would change our mind", () => {
     expect(html).toContain(
       `Sales growth ${formatPct(growth.base, 1)} in year 1 ${formatPct(growth.breakEven, 1)} in year 1 (${shift >= 0 ? "+" : "−"}${Math.abs(shift * 100).toFixed(1)} points in every forecast year)`,
     );
-    // TCS at ₹3,100: the price needs more terminal growth than the riskless
-    // rate ke starts from (7.16% G-Sec less the 1.87% default spread).
+    // The riskless rate ke starts from: 7.27% G-Sec less the 1.87% default
+    // spread. TCS at ₹3,100 needs terminal growth just under it (5.38%), so the
+    // row states the growth alone and claims no comparison.
+    const riskless = 0.0727 - 0.0187;
     const g = at("g");
-    expect(g.breakEven).toBeGreaterThan(0.0716 - 0.0187);
-    expect(html).toContain(`Terminal growth ${formatPct(g.base, 1)} ${formatPct(g.breakEven, 1)}, above the 5.29% riskless rate the cost of equity is built on`);
+    expect(g.breakEven).toBeLessThan(riskless);
+    expect(html).toContain(`Terminal growth ${formatPct(g.base, 1)} ${formatPct(g.breakEven, 1)}`);
+    expect(html).not.toContain("riskless rate");
+    // At ₹4,000 the price needs more growth than the riskless rate, and says so.
+    const dear = await commandCenter("Tata Consultancy Services Ltd", "it-services", 4000);
+    const gDear = solveBreakEvens(dear).find((r) => r.driver === "g")!;
+    expect(gDear.breakEven).toBeGreaterThan(riskless);
+    expect(text(renderToStaticMarkup(<VerdictSection result={resultFor(dear)} />)))
+      .toContain(`Terminal growth ${formatPct(gDear.base, 1)} ${formatPct(gDear.breakEven, 1)}, above the 5.40% riskless rate the cost of equity is built on`);
     // A manual ke is built on no riskless rate, so none is claimed.
-    const manual = { ...cc, costOfCapital: { ...cc.costOfCapital, equityMode: "manual" } } as unknown as CC;
+    const manual = { ...dear, costOfCapital: { ...dear.costOfCapital, equityMode: "manual" } } as unknown as CC;
     expect(text(renderToStaticMarkup(<VerdictSection result={resultFor(manual)} />))).not.toContain("riskless rate");
-  });
+  }, 120_000);
 });
 
 describe("Forecast and Valuation sections — their per-share basis", () => {
