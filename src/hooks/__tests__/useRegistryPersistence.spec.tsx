@@ -92,4 +92,14 @@ describe("useRegistryPersistence after a failed hydrate", () => {
     await settle();
     expect(Object.keys(server.state.companies).sort()).toEqual(["HDFC", "INFY", "TCS"]);
   });
+
+  it("does not write again when the recovery merge adds nothing the tab lacks", async () => {
+    const server = fakeServer({ TCS: company("TCS") });
+    vi.stubGlobal("fetch", server.fetchMock);
+
+    act(() => root.render(<Harness initial={{ companies: { TCS: company("TCS") } }} />));
+    await settle();
+    const posts = server.fetchMock.mock.calls.filter(([, init]) => init?.method === "POST");
+    expect(posts).toHaveLength(1);
+  });
 });

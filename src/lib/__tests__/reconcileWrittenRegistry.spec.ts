@@ -46,6 +46,15 @@ describe("reconcileWrittenRegistry", () => {
     expect(result.companies.TCS).toBe(sharedNewer);
   });
 
+  it("returns the local registry itself when the written merge changes nothing", () => {
+    // A new object would schedule another sync, and two tabs recovering from
+    // each other would rewrite the shared registry indefinitely (Codex P2).
+    const tcs = record("TCS");
+    const local = registry(tcs);
+    const written = registry({ ...tcs });
+    expect(reconcileWrittenRegistry(local, local, written)).toBe(local);
+  });
+
   it("leaves a company removed meanwhile removed", () => {
     const tcs = record("TCS");
     const infy = record("INFY");

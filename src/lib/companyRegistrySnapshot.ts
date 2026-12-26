@@ -146,13 +146,33 @@ export function reconcileWrittenRegistry(
   written: CompanyRegistry,
 ): CompanyRegistry {
   const companies = { ...local.companies };
+  let changed = false;
+  const take = (companyId: string, current: MultiCompanyRecord | undefined, next: MultiCompanyRecord) => {
+    if (current && sameCompanyRun(current, next)) return;
+    companies[companyId] = next;
+    changed = true;
+  };
   for (const [companyId, writtenRecord] of Object.entries(written.companies)) {
     const localRecord = companies[companyId];
     if (!Object.prototype.hasOwnProperty.call(submitted.companies, companyId)) {
-      companies[companyId] = localRecord ? mergeCompanyRecord(writtenRecord, localRecord) : writtenRecord;
+      take(companyId, localRecord, localRecord ? mergeCompanyRecord(writtenRecord, localRecord) : writtenRecord);
     } else if (localRecord !== undefined && localRecord === submitted.companies[companyId]) {
-      companies[companyId] = writtenRecord;
+      take(companyId, localRecord, writtenRecord);
     }
   }
-  return { companies };
+  // Unchanged, the tab keeps the registry it has: a new object would schedule
+  // another sync for nothing, and two tabs recovering from each other's writes
+  // would then rewrite the shared registry indefinitely.
+  return changed ? { companies } : local;
+}
+
+/** The same run of the same company: the merge picked these very arrays and envelope. */
+function sameCompanyRun(a: MultiCompanyRecord, b: MultiCompanyRecord): boolean {
+  return a.rawData === b.rawData
+    && a.recastData === b.recastData
+    && (a.traceability ?? null) === (b.traceability ?? null)
+    && a.id === b.id
+    && a.label === b.label
+    && (a.companyType ?? null) === (b.companyType ?? null)
+    && (a.sector ?? null) === (b.sector ?? null);
 }
