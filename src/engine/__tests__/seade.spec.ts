@@ -193,6 +193,14 @@ describe.sequential("SEADE — sector evidence auto-derivation (real data)", () 
     expect(res.derived!.derivationStatus).toBe("insufficient-evidence");
     expect(res.derived!.missingEvidence).toContain("telecom.subscriber-arpu");
     expect(res.onboardingRow.status).toBe("blocked");
+    // The rest of the bridge is still derived and recorded: net debt excludes
+    // the leases inside NFO, which the bridge subtracts on their own line.
+    const prov = res.derived!.provenance;
+    expect(prov["netDebtCr"]!.sourceFields).toEqual(["bs.NFO", "bs.FO_LeaseLiabilities"]);
+    expect(prov["leaseLiabilitiesCr"]!.confidence).toBe("high");
+    expect(prov["ebitdaMargin"]!.sourceFields).toContain("cu.UOI");
+    expect(prov["depreciationPctRevenue"]!.confidence).toBe("high");
+    expect(prov["costOfOperations"]!.priorUsed).toBe("config-kw-prior");
   });
 
   it("returns null derived and a not-applicable onboarding row for an unsupported company type", () => {

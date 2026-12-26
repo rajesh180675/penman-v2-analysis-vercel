@@ -21,7 +21,7 @@ export const SECTOR_CASE_DEFINITIONS = [
     caseType: "telecom-network",
     label: "Telecom subscriber/network FCFF",
     modelId: "sector.telecom.subscriber-fcff",
-    inputContract: "telecom-network-case-v1",
+    inputContract: "telecom-network-case-v2",
     companyTypes: ["telecom"],
     requiredEvidenceIds: ["telecom.subscriber-arpu", "telecom.network-cash-flow", "telecom.spectrum-lease"],
     description: "Subscriber/ARPU revenue bridge and network cash-flow valuation after spectrum and lease obligations.",
@@ -168,7 +168,7 @@ export class SectorCaseRegistry {
 function finiteInputValues(input: SectorCaseInput): readonly number[] {
   switch (input.caseType) {
     case "utility-rab": return [input.sharesOutstandingCr, input.regulatedRateBaseCr, input.constructionWorkInProgressCr, input.cwipEligibilityPct, input.regulatoryAssetsCr, input.regulatoryLiabilitiesCr, input.regulatedEquityWeight, input.allowedReturnOnEquity, input.costOfEquity, input.terminalGrowth, input.netDebtCr, input.minorityClaimCr, input.nonOperatingAssetsCr];
-    case "telecom-network": return [input.sharesOutstandingCr, input.subscribersMillions, input.monthlyArpuInr, input.reportedAnnualRevenueCr, input.ebitdaMargin, input.cashTaxRate, input.maintenanceCapexPctRevenue, input.spectrumRenewalCapexPctRevenue, input.costOfOperations, input.terminalGrowth, input.netDebtCr, input.spectrumObligationsCr, input.leaseLiabilitiesCr];
+    case "telecom-network": return [input.sharesOutstandingCr, input.subscribersMillions, input.monthlyArpuInr, input.reportedAnnualRevenueCr, input.ebitdaMargin, input.depreciationPctRevenue, input.cashTaxRate, input.maintenanceCapexPctRevenue, input.spectrumRenewalCapexPctRevenue, input.costOfOperations, input.terminalGrowth, input.netDebtCr, input.spectrumObligationsCr, input.leaseLiabilitiesCr, input.minorityClaimCr, input.nonOperatingAssetsCr];
     case "bank-equity": return [input.sharesOutstandingCr, input.commonBookValueCr, input.sustainableRoe, input.costOfEquity, input.terminalGrowth, input.capitalAdequacyPct, input.minimumCapitalAdequacyPct];
     case "nbfc-funding": return [input.sharesOutstandingCr, input.commonBookValueCr, input.assetsUnderManagementCr, input.sustainableRoa, input.leverage, input.assetYield, input.costOfBorrowing, input.creditCost, input.costOfEquity, input.terminalGrowth, input.capitalAdequacyPct, input.minimumCapitalAdequacyPct, input.requiredCapitalBufferPct];
     case "insurance-embedded-value": return [input.sharesOutstandingCr, input.embeddedValueCr, input.valueOfNewBusinessCr, input.valueOfNewBusinessMultiple, input.solvencyRatioPct, input.minimumSolvencyRatioPct];
@@ -227,8 +227,8 @@ export function evaluateSectorCaseEligibility(
       break;
     case "telecom-network":
       if (!(input.subscribersMillions > 0 && input.monthlyArpuInr > 0 && input.reportedAnnualRevenueCr > 0)) invalidReasons.push("telecom-operating-input-invalid");
-      if (![input.ebitdaMargin, input.cashTaxRate, input.maintenanceCapexPctRevenue, input.spectrumRenewalCapexPctRevenue, input.costOfOperations].every(isFraction) || !(input.costOfOperations > 0 && input.costOfOperations > input.terminalGrowth)) invalidReasons.push("telecom-rate-input-invalid");
-      if (![input.netDebtCr, input.spectrumObligationsCr, input.leaseLiabilitiesCr].every(isNonNegative)) invalidReasons.push("telecom-obligation-input-invalid");
+      if (![input.ebitdaMargin, input.depreciationPctRevenue, input.cashTaxRate, input.maintenanceCapexPctRevenue, input.spectrumRenewalCapexPctRevenue, input.costOfOperations].every(isFraction) || !(input.costOfOperations > 0 && input.costOfOperations > input.terminalGrowth)) invalidReasons.push("telecom-rate-input-invalid");
+      if (![input.spectrumObligationsCr, input.leaseLiabilitiesCr, input.minorityClaimCr, input.nonOperatingAssetsCr].every(isNonNegative)) invalidReasons.push("telecom-obligation-input-invalid");
       break;
     case "bank-equity":
       if (!(input.commonBookValueCr > 0) || ![input.sustainableRoe, input.costOfEquity].every(isFraction) || !(input.costOfEquity > 0 && input.costOfEquity > input.terminalGrowth) || !isNonNegative(input.capitalAdequacyPct) || !isNonNegative(input.minimumCapitalAdequacyPct)) invalidReasons.push("bank-economic-input-invalid");

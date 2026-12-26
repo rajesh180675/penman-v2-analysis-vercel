@@ -14,7 +14,7 @@ const BASE_KEYS = ["caseType", "issuerId", "asOf", "companyType", "sharesOutstan
 
 const NUMBER_FIELDS: Readonly<Record<SectorCaseType, readonly string[]>> = {
   "utility-rab": ["regulatedRateBaseCr", "constructionWorkInProgressCr", "cwipEligibilityPct", "regulatoryAssetsCr", "regulatoryLiabilitiesCr", "regulatedEquityWeight", "allowedReturnOnEquity", "costOfEquity", "terminalGrowth", "netDebtCr", "minorityClaimCr", "nonOperatingAssetsCr"],
-  "telecom-network": ["subscribersMillions", "monthlyArpuInr", "reportedAnnualRevenueCr", "ebitdaMargin", "cashTaxRate", "maintenanceCapexPctRevenue", "spectrumRenewalCapexPctRevenue", "costOfOperations", "terminalGrowth", "netDebtCr", "spectrumObligationsCr", "leaseLiabilitiesCr"],
+  "telecom-network": ["subscribersMillions", "monthlyArpuInr", "reportedAnnualRevenueCr", "ebitdaMargin", "depreciationPctRevenue", "cashTaxRate", "maintenanceCapexPctRevenue", "spectrumRenewalCapexPctRevenue", "costOfOperations", "terminalGrowth", "netDebtCr", "spectrumObligationsCr", "leaseLiabilitiesCr", "minorityClaimCr", "nonOperatingAssetsCr"],
   "bank-equity": ["commonBookValueCr", "sustainableRoe", "costOfEquity", "terminalGrowth", "capitalAdequacyPct", "minimumCapitalAdequacyPct"],
   "nbfc-funding": ["commonBookValueCr", "assetsUnderManagementCr", "sustainableRoa", "leverage", "assetYield", "costOfBorrowing", "creditCost", "costOfEquity", "terminalGrowth", "capitalAdequacyPct", "minimumCapitalAdequacyPct", "requiredCapitalBufferPct"],
   "insurance-embedded-value": ["embeddedValueCr", "valueOfNewBusinessCr", "valueOfNewBusinessMultiple", "solvencyRatioPct", "minimumSolvencyRatioPct"],

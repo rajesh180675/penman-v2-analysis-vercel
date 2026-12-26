@@ -52,6 +52,7 @@ const CASES: readonly SectorCaseInput[] = [
     monthlyArpuInr: 200,
     reportedAnnualRevenueCr: 72_000,
     ebitdaMargin: 0.45,
+    depreciationPctRevenue: 0.15,
     cashTaxRate: 0.25,
     maintenanceCapexPctRevenue: 0.15,
     spectrumRenewalCapexPctRevenue: 0.05,
@@ -60,6 +61,8 @@ const CASES: readonly SectorCaseInput[] = [
     netDebtCr: 40_000,
     spectrumObligationsCr: 10_000,
     leaseLiabilitiesCr: 15_000,
+    minorityClaimCr: 0,
+    nonOperatingAssetsCr: 0,
   },
   {
     caseType: "bank-equity",
@@ -299,6 +302,26 @@ describe("sector-native valuation cases", () => {
     expect(bridged.equityValueCr).toBeCloseTo(43.2 / 0.07 - 100 + 30, 6);
     // The enterprise value is the regulated business's, before the minority.
     expect(bridged.enterpriseValueCr).toBeCloseTo(plain.enterpriseValueCr!, 6);
+  });
+
+  it("taxes the telecom case after depreciation and bridges leases once, plus the minority", () => {
+    const telecom = CASES[1]!;
+    if (telecom.caseType !== "telecom-network") throw new Error("fixture mismatch");
+    // EBITDA = 72,000 × 0.45 = 32,400; tax = 25% × (32,400 − 10,800) = 5,400;
+    // FCFF = 32,400 − 5,400 − 10,800 − 3,600 = 12,600; EV = 12,600 × 1.03 / 0.07.
+    const plain = executeSectorCase(telecom);
+    if (plain.status !== "computed") throw new Error(plain.reasonCodes.join(", "));
+    expect(plain.diagnostics.operatingTaxCr).toBeCloseTo(5_400, 6);
+    expect(plain.diagnostics.normalizedFcffCr).toBeCloseTo(12_600, 6);
+    expect(plain.enterpriseValueCr).toBeCloseTo(185_400, 4);
+    expect(plain.equityValueCr).toBeCloseTo(185_400 - 40_000 - 10_000 - 15_000, 4);
+    const bridged = executeSectorCase({ ...telecom, minorityClaimCr: 5_000, nonOperatingAssetsCr: 1_000 });
+    if (bridged.status !== "computed") throw new Error(bridged.reasonCodes.join(", "));
+    expect(bridged.equityValueCr).toBeCloseTo(185_400 - 40_000 - 10_000 - 15_000 - 5_000 + 1_000, 4);
+    // Net cash is a valid bridge: it adds to the equity.
+    const netCash = executeSectorCase({ ...telecom, netDebtCr: -2_000 });
+    if (netCash.status !== "computed") throw new Error(netCash.reasonCodes.join(", "));
+    expect(netCash.equityValueCr).toBeCloseTo(185_400 + 2_000 - 10_000 - 15_000, 4);
   });
 
   it("taxes the cyclical case after depreciation and bridges minority and carved-out assets", () => {

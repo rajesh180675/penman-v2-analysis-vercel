@@ -46,14 +46,22 @@ export interface TelecomNetworkCaseInput extends SectorCaseInputBase<"telecom-ne
   readonly monthlyArpuInr: number;
   readonly reportedAnnualRevenueCr: number;
   readonly ebitdaMargin: number;
+  /** Depreciation and amortisation as a share of revenue: tax is charged on EBITDA less this. */
+  readonly depreciationPctRevenue: number;
   readonly cashTaxRate: number;
   readonly maintenanceCapexPctRevenue: number;
   readonly spectrumRenewalCapexPctRevenue: number;
+  /** The FCFF discount rate: an operating (WACC) rate, not the cost of equity. */
   readonly costOfOperations: number;
   readonly terminalGrowth: number;
+  /** Net debt EXCLUDING lease liabilities and spectrum obligations, which the bridge subtracts on their own lines. */
   readonly netDebtCr: number;
   readonly spectrumObligationsCr: number;
   readonly leaseLiabilitiesCr: number;
+  /** The minority's claim on the consolidated operations. */
+  readonly minorityClaimCr: number;
+  /** Assets outside the valued operations the shareholders own (a carved-out arm's stake). */
+  readonly nonOperatingAssetsCr: number;
 }
 
 export interface BankEquityCaseInput extends SectorCaseInputBase<"bank-equity"> {

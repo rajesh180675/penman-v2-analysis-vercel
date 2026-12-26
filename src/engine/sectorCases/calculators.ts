@@ -88,9 +88,12 @@ function telecomCalculation(input: Extract<SectorCaseInput, { caseType: "telecom
   const subscriberRevenueCr = input.subscribersMillions * input.monthlyArpuInr * 1.2;
   const revenueBridgeResidualPct = (subscriberRevenueCr - input.reportedAnnualRevenueCr) / Math.max(input.reportedAnnualRevenueCr, 1);
   const ebitdaCr = input.reportedAnnualRevenueCr * input.ebitdaMargin;
+  const depreciationCr = input.reportedAnnualRevenueCr * input.depreciationPctRevenue;
   const maintenanceCapexCr = input.reportedAnnualRevenueCr * input.maintenanceCapexPctRevenue;
   const spectrumRenewalCapexCr = input.reportedAnnualRevenueCr * input.spectrumRenewalCapexPctRevenue;
-  const normalizedFcffCr = ebitdaCr * (1 - input.cashTaxRate) - maintenanceCapexCr - spectrumRenewalCapexCr;
+  // Tax falls on operating profit after depreciation (none on a loss).
+  const operatingTaxCr = Math.max(0, ebitdaCr - depreciationCr) * input.cashTaxRate;
+  const normalizedFcffCr = ebitdaCr - operatingTaxCr - maintenanceCapexCr - spectrumRenewalCapexCr;
   const guards = [
     positiveGuard("telecom.positive-subscribers", input.subscribersMillions, "Subscribers"),
     positiveGuard("telecom.positive-arpu", input.monthlyArpuInr, "ARPU"),
@@ -100,11 +103,12 @@ function telecomCalculation(input: Extract<SectorCaseInput, { caseType: "telecom
     positiveGuard("telecom.positive-normalized-fcff", normalizedFcffCr, "Normalized telecom FCFF"),
   ];
   const enterpriseValueCr = normalizedFcffCr * (1 + input.terminalGrowth) / (input.costOfOperations - input.terminalGrowth);
-  const equityValueCr = enterpriseValueCr - input.netDebtCr - input.spectrumObligationsCr - input.leaseLiabilitiesCr;
+  const equityValueCr = enterpriseValueCr - input.netDebtCr - input.spectrumObligationsCr - input.leaseLiabilitiesCr
+    - input.minorityClaimCr + input.nonOperatingAssetsCr;
   return {
     enterpriseValueCr,
     equityValueCr,
-    diagnostics: { subscriberRevenueCr, revenueBridgeResidualPct, ebitdaCr, maintenanceCapexCr, spectrumRenewalCapexCr, normalizedFcffCr },
+    diagnostics: { subscriberRevenueCr, revenueBridgeResidualPct, ebitdaCr, depreciationCr, operatingTaxCr, maintenanceCapexCr, spectrumRenewalCapexCr, normalizedFcffCr },
     guards,
   };
 }
