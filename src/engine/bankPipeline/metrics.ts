@@ -9,6 +9,17 @@ export interface BankPeriodMetrics {
   // Balance Sheet
   totalAssets: number | null;
   totalEquity: number | null;
+  /**
+   * The minority's share of consolidated equity, and the equity and profit
+   * that are the parent's shareholders' after it. "Total Equity" and "Profit
+   * After Tax" include the minority (HDFC Bank FY2025: ₹16,359 Cr of
+   * ₹5,38,148 Cr, ₹2,648 Cr of ₹73,440 Cr), so a value built on them is the
+   * minority's as well as the shareholders', divided by the shareholders'
+   * shares. Absent on metrics built by hand; readers fall back to the totals.
+   */
+  minorityInterest?: number | null | undefined;
+  shareholdersEquity?: number | null | undefined;
+  profitAttributable?: number | null | undefined;
   advances: number | null;       // Loan book
   /** "Loans - Long - Term" + "Loans - Short-term" as filed: the loan book where no loan-book line carries it. */
   loanLines?: number | null | undefined;
@@ -272,6 +283,8 @@ export function extractBankMetrics(period: RawPeriodData): BankPeriodMetrics {
   // Balance Sheet
   const totalAssets        = pickValue(raw, bs.totalAssets,         "BalanceSheet");
   const totalEquity        = pickValue(raw, bs.totalEquity,         "BalanceSheet");
+  const minorityInterest   = pickValue(raw, CapitalineMappingSpec.balanceSheet.minorityInterest, "BalanceSheet");
+  const shareholdersEquity = totalEquity != null ? totalEquity - Math.max(0, minorityInterest ?? 0) : null;
   const advances           = pickWithCurrentTwin(raw, bs.advances,  "BalanceSheet");
   const deposits           = pickValue(raw, bs.deposits,            "BalanceSheet");
   const investments        = pickFirstNonZero(raw, bs.investments,  "BalanceSheet");
@@ -345,6 +358,9 @@ export function extractBankMetrics(period: RawPeriodData): BankPeriodMetrics {
     ?? pickValue(raw, pl.provisionsCashFlowAddBack, "CashFlow")
     ?? pickValue(raw, pl.provisionComponents, "ProfitLoss");
   const pat                = pickValue(raw, pl.profitAfterTax,      "ProfitLoss");
+  // Filed by every library lender and insurer: PAT less the minority's share,
+  // plus associates' (Kotak, Shriram file it above PAT for that reason).
+  const profitAttributable = pickValue(raw, pl.profitAttributableToShareholders, "ProfitLoss") ?? pat;
   const pbt                = pickValue(raw, pl.profitBeforeTax,     "ProfitLoss");
   const taxExpense         = pickValue(raw, pl.taxExpense,          "ProfitLoss");
 
@@ -416,6 +432,9 @@ export function extractBankMetrics(period: RawPeriodData): BankPeriodMetrics {
     period_end: period.period_end,
     totalAssets,
     totalEquity,
+    minorityInterest,
+    shareholdersEquity,
+    profitAttributable,
     advances,
     loanLines,
     deposits,

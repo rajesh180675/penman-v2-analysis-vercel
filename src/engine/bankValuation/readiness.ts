@@ -35,10 +35,11 @@ export const FI_MIN_USABLE_PERIODS = 3;
  * triangulation's warning band. The rest of production-ready is the envelope's
  * as for any run: a cost of equity on undated priors withdraws it there.
  *
- * An insurer stops at valuation-eligible: its value of new business is scaled
- * by a multiple (12× by default) that nothing in the engine sources or dates —
- * a config value is not provenance, as a typed ke is not — and on HDFC Life
- * that multiple carries nearly half the headline value.
+ * An insurer is production-ready on its filed embedded value plus its value
+ * of new business, with the VNB multiple derived from the run's ke and g
+ * (#419). It stops at valuation-eligible when the multiple is configured (a
+ * config value is not provenance), and when the EV and VNB are older than the
+ * run's anchor year.
  */
 export function resolveFinancialValuationReadiness(input: {
   readonly bankMetrics: readonly BankPeriodMetrics[];
@@ -74,6 +75,13 @@ export function resolveFinancialValuationReadiness(input: {
     const vnb = ev?.status === "computed" ? ev.diagnostics.vnb : null;
     if (ev?.status === "computed" && vnb != null && vnb > 0) {
       const multiple = ev.diagnostics.vnb_multiple ?? null;
+      const behind = ev.diagnostics.ev_periods_behind_anchor ?? 0;
+      if (behind > 0) {
+        // The headline is an older year's embedded value under this year's
+        // anchor (LIC: FY2024's ₹7,27,344 Cr in an FY2025 run, after EV grew
+        // 25% the year before). It values, but it is not certified.
+        return { ...base, status: "warning", reasons: [`Valuation-eligible: the embedded value and VNB are ${behind} year(s) older than the ${latestPeriod ?? "latest"} anchor, so the value is not dated at the anchor; production-ready waits for the anchor year's filing. ${stated}`] };
+      }
       if (ev.diagnostics.vnb_multiple_derived === 1 && multiple != null) {
         // Derived from the run's ke and terminal growth: no assumption of its
         // own. The envelope's ke-provenance gate still demotes an undated ke.

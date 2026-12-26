@@ -39,7 +39,8 @@ export function computeBankRatios(
 
   if (prev) {
     const avgAssets   = avg(current.totalAssets,  prev.totalAssets);
-    const avgEquity   = avg(current.totalEquity,  prev.totalEquity);
+    // ROE is the shareholders' profit on the shareholders' book.
+    const avgEquity   = avg(current.shareholdersEquity ?? current.totalEquity, prev.shareholdersEquity ?? prev.totalEquity);
     const avgAdvances = avg(result.advances,      prev.advances);
 
     // M4: apply the same NBFC borrowings fallback to prev so avgBorrowings
@@ -69,8 +70,9 @@ export function computeBankRatios(
     }
 
     // ROE = PAT / Average Equity (meaningful for all subtypes incl. insurance)
-    if (current.pat != null && avgEquity != null && avgEquity > 0) {
-      result.roe = current.pat / avgEquity;
+    const ownersProfit = current.profitAttributable ?? current.pat;
+    if (ownersProfit != null && avgEquity != null && avgEquity > 0) {
+      result.roe = ownersProfit / avgEquity;
     }
 
     // Credit Cost = Provisions / Average Advances — skip for insurance (no loan book)

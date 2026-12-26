@@ -221,6 +221,30 @@ describe("ECL Stress Governor (Phase D3)", () => {
       expect(result.eclStressGovernor!.message).toContain("stage3_pct missing");
     });
 
+    it("ECL coverage missing, PCR reported → the same period's PCR is the coverage", () => {
+      // Muthoot FY2025: stage3 3.35%, ECL coverage blank, PCR 17.94%
+      const metrics = makeMetrics(3.35, null, null);
+      metrics[metrics.length - 1]!.quality!.pcr_pct = 17.94;
+      const result = computeBankValuation(metrics, cfg(), null, null, false, true);
+      // uncovered = 3.35 × (1 − 0.1794) = 2.749
+      expect(result.eclStressGovernor!.uncoveredStressPct).toBeCloseTo(2.749, 2);
+      expect(result.eclStressGovernor!.latestEclCoveragePct).toBe(17.94);
+      expect(result.eclStressGovernor!.message).toContain("provision coverage ratio (18%) used");
+      expect(result.eclStressGovernor!.message).not.toContain("assumed 0%");
+    });
+
+    it("Stage 3 reported only for an earlier year → skipped, never applied to the current book", () => {
+      // Cholamandalam: Stage 3 last reported FY2023 (3.03%, no coverage); FY2024–25 blank.
+      const metrics = makeMetrics(3.03, null, null);
+      metrics[metrics.length - 1]!.quality!.stage3_pct = null;
+      const result = computeBankValuation(metrics, cfg(), null, null, false, true);
+      const gov = result.eclStressGovernor!;
+      expect(gov.status).toBe("skipped");
+      expect(gov.fadeFactor).toBe(1.0);
+      expect(gov.message).toContain("not reported for the 2024-03-31 anchor");
+      expect(gov.message).toContain("last reported for 2023-03-31, 1 year(s) earlier");
+    });
+
     it("not NBFC → eclStressGovernor is undefined", () => {
       const metrics = makeMetrics(5.0, 50, null);
       const result = computeBankValuation(metrics, cfg(), null, null, false, false);
