@@ -82,18 +82,36 @@ function compareIsoTimestamps(left: string | null | undefined, right: string | n
   return leftValue > rightValue ? 1 : -1;
 }
 
+/**
+ * A record's data and its envelope are one run's output, so they are taken
+ * together. They used to be picked separately — the data by length, the
+ * envelope by `generatedAt` — so a corrected 8-period re-run over a stored
+ * 10-period one kept the stale 10 periods under the new run's envelope, which
+ * then certified a rigor level for data it never analysed.
+ *
+ * Both analysed: the newer run wins whole. One analysed: it wins unless the
+ * other carries strictly more data (a newer upload not yet run), so an envelope
+ * dropped on a schema mismatch does not erase the one stored beside it.
+ * Neither: the longer data wins.
+ */
 function mergeCompanyRecord(current: MultiCompanyRecord, incoming: MultiCompanyRecord): MultiCompanyRecord {
-  const preferredTraceability =
-    compareIsoTimestamps(incoming.traceability?.generatedAt, current.traceability?.generatedAt) >= 0
-      ? incoming.traceability ?? current.traceability ?? null
-      : current.traceability ?? incoming.traceability ?? null;
+  const analysed = (record: MultiCompanyRecord) => typeof record.traceability?.generatedAt === "string";
+  let run: MultiCompanyRecord;
+  if (analysed(incoming) && analysed(current)) {
+    run = compareIsoTimestamps(incoming.traceability!.generatedAt, current.traceability!.generatedAt) >= 0 ? incoming : current;
+  } else if (analysed(incoming) !== analysed(current)) {
+    const [withRun, without] = analysed(incoming) ? [incoming, current] : [current, incoming];
+    run = without.rawData.length > withRun.rawData.length ? without : withRun;
+  } else {
+    run = incoming.rawData.length >= current.rawData.length ? incoming : current;
+  }
 
   return {
     id: incoming.id || current.id,
     label: incoming.label || current.label || incoming.id || current.id,
-    rawData: incoming.rawData.length >= current.rawData.length ? incoming.rawData : current.rawData,
-    recastData: incoming.recastData.length >= current.recastData.length ? incoming.recastData : current.recastData,
-    traceability: preferredTraceability,
+    rawData: run.rawData,
+    recastData: run.recastData,
+    traceability: run.traceability ?? null,
     companyType: incoming.companyType ?? current.companyType ?? null,
     sector: incoming.sector ?? current.sector ?? null,
   };

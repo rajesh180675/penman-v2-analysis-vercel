@@ -300,6 +300,17 @@ async function postSharedRegistry(registry: CompanyRegistry) {
 
 export async function syncSharedComparisonRegistryWithStatus(registry: CompanyRegistry) {
   if (!Object.keys(registry.companies).length) return failureSharedApiResult("No comparison companies to sync.");
+  // A tab that never read the shared registry (its hydrate failed) has no
+  // version to send, and a write without one is an unconditional replace on
+  // the server: this tab's companies would drop every other tenant's. Read it
+  // first and merge; if it still cannot be read, do not write.
+  if (sharedRegistryVersion == null) {
+    const current = await fetchSharedComparisonRegistryWithStatus();
+    if (!current.ok || !current.data) {
+      return failureSharedApiResult<Record<string, unknown>>("Shared comparison registry could not be read, so it was not written.", current.status);
+    }
+    return postSharedRegistry(mergeCompanyRegistries(current.data, registry));
+  }
   const first = await postSharedRegistry(registry);
   if (first.status !== 409) return first;
   // Another writer won. Re-read, fold their companies into ours

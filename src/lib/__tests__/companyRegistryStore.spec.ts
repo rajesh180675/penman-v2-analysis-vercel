@@ -163,4 +163,39 @@ describe("companyRegistryStore", () => {
     expect(merged.companies.ITC?.recastData).toHaveLength(1);
     expect(merged.companies.ITC?.traceability?.schemaVersion).toBe(TRACEABILITY_SCHEMA_VERSION);
   });
+  it("keeps a record's data and envelope from the same run", () => {
+    const period = (end: string) => ({ company_id: "ITC", period_end: end, raw_metric_values: { Revenue: 1 } });
+    const recast = (end: string) => ({ period_end: end, bs: {} as never, is: {} as never, cu: {} as never, cf: {} as never });
+    const envelope = (generatedAt: string) => ({
+      schemaVersion: TRACEABILITY_SCHEMA_VERSION, generatedAt, runContext: {}, policyVersions: {}, confidence: {}, rigor: {},
+    }) as never;
+    const ten = Array.from({ length: 10 }, (_, i) => `${2016 + i}-03-31`);
+    const eight = ten.slice(2);
+    const stored = {
+      id: "ITC", label: "ITC", rawData: ten.map(period), recastData: ten.map(recast), traceability: envelope("2026-04-01T00:00:00.000Z"),
+    };
+    const corrected = {
+      id: "ITC", label: "ITC", rawData: eight.map(period), recastData: eight.map(recast), traceability: envelope("2026-05-01T00:00:00.000Z"),
+    };
+    // A corrected, shorter re-run used to keep the stale 10 periods under the
+    // new run's envelope. The newer run now wins whole, in either direction.
+    for (const merged of [
+      mergeCompanyRegistries({ companies: { ITC: stored } }, { companies: { ITC: corrected } }),
+      mergeCompanyRegistries({ companies: { ITC: corrected } }, { companies: { ITC: stored } }),
+    ]) {
+      expect(merged.companies.ITC?.rawData).toHaveLength(8);
+      expect(merged.companies.ITC?.recastData).toHaveLength(8);
+      expect(merged.companies.ITC?.traceability?.generatedAt).toBe("2026-05-01T00:00:00.000Z");
+    }
+    // Longer, unanalysed data does not inherit another run's envelope.
+    const unanalysed = { id: "ITC", label: "ITC", rawData: [...ten, "2026-03-31"].map(period), recastData: [], traceability: null };
+    const merged = mergeCompanyRegistries({ companies: { ITC: corrected } }, { companies: { ITC: unanalysed } });
+    expect(merged.companies.ITC?.rawData).toHaveLength(11);
+    expect(merged.companies.ITC?.traceability).toBeNull();
+    // The same data without an envelope (dropped on a schema mismatch) does not
+    // erase the envelope stored beside it.
+    const dropped = { ...corrected, traceability: null };
+    const kept = mergeCompanyRegistries({ companies: { ITC: corrected } }, { companies: { ITC: dropped } });
+    expect(kept.companies.ITC?.traceability?.generatedAt).toBe("2026-05-01T00:00:00.000Z");
+  });
 });

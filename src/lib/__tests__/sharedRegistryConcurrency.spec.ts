@@ -73,4 +73,32 @@ describe("shared comparison registry optimistic concurrency", () => {
     expect(Object.keys(server.state.companies).sort()).toEqual(["HDFC", "TCS"]);
     expect(server.state.version).toBe(2);
   });
+  it("reads before its first write when the hydrate read failed, and merges", async () => {
+    // The hydrate GET failed, so no version is known. A write without one is
+    // an unconditional replace on the server, and the shared registry used to
+    // become this tab's companies only.
+    const server = fakeRegistryServer({ HDFC: company("HDFC") });
+    vi.stubGlobal("fetch", server.fetchMock);
+
+    const result = await syncSharedComparisonRegistryWithStatus({ companies: { TCS: company("TCS") } });
+
+    expect(result.ok).toBe(true);
+    expect(Object.keys(server.state.companies).sort()).toEqual(["HDFC", "TCS"]);
+    const posts = server.fetchMock.mock.calls.filter(([, init]) => init?.method === "POST");
+    expect(posts.map(([, init]) => JSON.parse(init!.body!).expectedVersion)).toEqual([0]);
+  });
+
+  it("does not write at all when the shared registry still cannot be read", async () => {
+    const fetchMock = vi.fn(async (_path: string, init?: { method?: string }) => (
+      init?.method === "POST"
+        ? { ok: true, status: 200, json: async () => ({ ok: true, version: 1 }) }
+        : { ok: false, status: 503, json: async () => ({ error: "unavailable" }) }
+    ));
+    vi.stubGlobal("fetch", fetchMock);
+
+    const result = await syncSharedComparisonRegistryWithStatus({ companies: { TCS: company("TCS") } });
+
+    expect(result.ok).toBe(false);
+    expect(fetchMock.mock.calls.some(([, init]) => init?.method === "POST")).toBe(false);
+  });
 });
