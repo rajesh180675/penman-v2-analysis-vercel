@@ -179,8 +179,21 @@ export interface ValuationMaturityScorecard {
   rowSummaries: ValuationScorecardRowSummary[];
 }
 
+/**
+ * The repository checks the engineering family reads, computed by the caller
+ * (scripts/valuation-scorecard.ts runs the same functions as the lints).
+ * Absent means "not supplied", which scores as failed, never as passed.
+ */
+export interface ScorecardReleaseEvidence {
+  /** Pinned-pack problems at `asOf` (lint:pack-freshness): an empty list is fresh. */
+  readonly packFreshness: { readonly asOf: string; readonly problems: readonly string[] };
+  /** docs/generated/valuation-model-catalog.md matches the registry. */
+  readonly modelCatalogFresh: boolean;
+}
+
 export interface BuildValuationMaturityScorecardOptions {
   generatedAt?: string;
+  releaseEvidence?: ScorecardReleaseEvidence;
 }
 
 const CORE_INDUSTRIAL_TYPES = new Set(["consumer", "industrial", "it-services"]);
@@ -746,31 +759,79 @@ function scoreDataFreshness(rows: ValuationScorecardAuditRow[], rowSummaries: Va
   );
 }
 
-function scoreWorkbookDefensibility(rows: ValuationScorecardAuditRow[]): ValuationMaturityFamilyScore {
+/**
+ * Share of rows whose reviewer-pack parity evidence is complete (source
+ * lineage, fresh market inputs, parser fidelity, two independent valuation
+ * evidence groups): the checkpoint this family's evidence line describes.
+ * It was a constant 9.5 while the same scorecard counted the rows missing it
+ * under `reviewer-pack` in its blocker counts.
+ */
+function scoreWorkbookDefensibility(rows: ValuationScorecardAuditRow[], rowSummaries: ValuationScorecardRowSummary[]): ValuationMaturityFamilyScore {
+  const missing = rowSummaries.filter((summary) => summary.blockers.some((blocker) => blocker.family === "reviewer-pack"));
+  const covered = rows.length - missing.length;
   return makeFamily(
     "workbook-reviewer-defensibility",
-    rows.length > 0 ? 9.5 : 0,
+    rows.length > 0 ? (10 * covered) / rows.length : 0,
     rows.length,
     [
       "Shared trust envelope is surfaced across core UI/report tabs",
-      "Audit CLI now emits family, strategy, status class, and taxonomy outcome for each row",
-      "Reviewer pack parity checkpoint now passes when source lineage, market freshness, parser fidelity, and independent valuation evidence are all present",
+      "Audit CLI emits family, strategy, status class, and taxonomy outcome for each row",
+      `${covered}/${rows.length} audited rows carry complete reviewer-pack parity evidence (source lineage, market freshness, parser fidelity, two independent valuation evidence groups)`,
     ],
-    rows.length > 0 ? [] : ["workbook parity, reviewer pack, and print/export evidence are not yet part of the release gate"],
+    rows.length === 0
+      ? ["no audited rows: workbook parity and reviewer-pack evidence are unmeasured"]
+      : missing.length
+        ? [`${missing.length} ${missing.length === 1 ? "row lacks" : "rows lack"} reviewer-pack parity evidence: ${compactList(missing.map((summary) => summary.ticker), 8)}`]
+        : [],
   );
 }
 
-function scoreEngineeringQuality(rows: ValuationScorecardAuditRow[], calcErrors: number): ValuationMaturityFamilyScore {
-  const score = calcErrors > 0 ? 6.5 : 8.5;
+/**
+ * Weights inside the engineering family. A calculation error is the release
+ * blocker, so it carries half the family and also caps it; the two repository
+ * checks are the lints CI runs, so a lapsing pack or a stale model catalog
+ * shows here as it does in CI. This family was a constant (8.5, or 6.5 with a
+ * calculation error) that no repository state could move.
+ */
+const ENGINEERING_WEIGHTS = {
+  calcErrorFree: 0.5,
+  packFreshness: 0.25,
+  modelCatalog: 0.25,
+} as const;
+
+function scoreEngineeringQuality(
+  rows: ValuationScorecardAuditRow[],
+  calcErrors: number,
+  release: ScorecardReleaseEvidence | undefined,
+): ValuationMaturityFamilyScore {
+  const calcShare = rows.length === 0 ? 0 : (rows.length - calcErrors) / rows.length;
+  const packsFresh = release != null && release.packFreshness.problems.length === 0;
+  const catalogFresh = release?.modelCatalogFresh === true;
+  let score = 10 * (
+    ENGINEERING_WEIGHTS.calcErrorFree * calcShare
+    + ENGINEERING_WEIGHTS.packFreshness * (packsFresh ? 1 : 0)
+    + ENGINEERING_WEIGHTS.modelCatalog * (catalogFresh ? 1 : 0)
+  );
+  if (calcErrors > 0) score = Math.min(score, 6.5);
   return makeFamily(
     "engineering-release-quality",
     score,
     rows.length,
     [
       `Audit harness completed ${rows.length} rows with ${calcErrors} CALC_ERROR outcomes`,
-      "Repository exposes validate, release validation, golden tests, and all-company audit scripts",
+      release
+        ? `Pinned packs at ${release.packFreshness.asOf}: ${packsFresh ? "fresh, with more than the lint's lead of headroom" : `${plural(release.packFreshness.problems.length, "problem")}`}`
+        : "Pinned-pack freshness not supplied to the scorecard",
+      release
+        ? `Generated model catalog ${catalogFresh ? "matches the registry" : "is stale against the registry"}`
+        : "Model-catalog freshness not supplied to the scorecard",
     ],
-    calcErrors > 0 ? [`${plural(calcErrors, "calculation error")} must be fixed before release confidence improves`] : [],
+    [
+      calcErrors > 0 ? `${plural(calcErrors, "calculation error")} must be fixed before release confidence improves` : "",
+      !release ? "release checks (pack freshness, model catalog) were not supplied to the scorecard" : "",
+      ...(release && !packsFresh ? release.packFreshness.problems : []),
+      release && !catalogFresh ? "docs/generated/valuation-model-catalog.md is stale; regenerate it from the registry" : "",
+    ],
   );
 }
 
@@ -804,8 +865,8 @@ export function buildValuationMaturityScorecard(
     scoreCrossParadigmIndependence(rows),
     scoreTraceability(rows),
     scoreDataFreshness(rows, rowSummaries),
-    scoreWorkbookDefensibility(rows),
-    scoreEngineeringQuality(rows, calcErrors),
+    scoreWorkbookDefensibility(rows, rowSummaries),
+    scoreEngineeringQuality(rows, calcErrors, options.releaseEvidence),
   ];
   const totalWeight = SCORECARD_FAMILIES.reduce((sum, family) => sum + family.weight, 0);
   const overallScore = roundScore(families.reduce((sum, family) => sum + family.score * family.weight, 0) / totalWeight);
