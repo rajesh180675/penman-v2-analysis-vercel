@@ -88,3 +88,30 @@ describe("an insurer's combined ratio", () => {
     expect(combined(0.95)).toBe("confirmed");
   });
 });
+
+describe("what a confirmed check adds to the max residual", () => {
+  // The verdict's maxResidualRatio feeds the residual score that can withhold
+  // production-ready. A confirmed check is not a residual: these three used to
+  // report a coverage share as their ratio (interest paid / earned, CASA /
+  // deposits, the debt not broken out), so a healthy bank scored a 60%
+  // "residual" for paying 60% of its interest income out.
+  it.each([
+    ["nii-sign-bridge", metric({ interestEarned: 100, interestExpended: -60 }), "bank"],
+    ["casa-deposits-sanity", metric({ casaRatio: 0.42, deposits: 1000 }), "bank"],
+    ["debt-mix-coverage", metric({ borrowings: 1000, nonConvertibleDebentures: 500, termLoansFromBanks: 300 }), "nbfc"],
+  ] as const)("%s confirmed carries a zero ratio", (key, m, subtype) => {
+    const result = evaluateBankReconciliationResiduals({ bankMetrics: [m], subtype });
+    const found = result.checks.find((c) => c.key === key)!;
+    expect(found.status).toBe("confirmed");
+    expect(found.ratio).toBe(0);
+    expect(result.maxResidualRatio).toBe(0);
+  });
+});
+
+describe("no applicable check", () => {
+  it("is insufficient evidence, which cannot clear the structural gate, not confirmation", () => {
+    const result = evaluateBankReconciliationResiduals({ bankMetrics: [metric({})], subtype: "bank" });
+    expect(result.checks).toHaveLength(0);
+    expect(result.status).toBe("insufficient-evidence");
+  });
+});
