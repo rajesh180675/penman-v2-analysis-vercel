@@ -70,11 +70,15 @@ function utilityCalculation(input: Extract<SectorCaseInput, { caseType: "utility
     terminalSpreadGuard(input.costOfEquity, input.terminalGrowth),
     positiveGuard("utility.positive-equity-cash-flow", distributableEquityCashFlow, "Distributable regulated equity cash flow"),
   ];
-  const equityValueCr = distributableEquityCashFlow * (1 + input.terminalGrowth) / (input.costOfEquity - input.terminalGrowth);
+  // Year-end regulated equity times the allowed return is already next year's
+  // earnings, so the flow is not grown again: value = B(ROE − g)/(ke − g), the
+  // bank case's justified price-to-book. A further (1 + g) counted a year twice.
+  const regulatedEquityValueCr = distributableEquityCashFlow / (input.costOfEquity - input.terminalGrowth);
+  const equityValueCr = regulatedEquityValueCr - input.minorityClaimCr + input.nonOperatingAssetsCr;
   return {
-    enterpriseValueCr: equityValueCr + input.netDebtCr,
+    enterpriseValueCr: regulatedEquityValueCr + input.netDebtCr,
     equityValueCr,
-    diagnostics: { effectiveRateBase, regulatedEquity, retention, distributableEquityCashFlow },
+    diagnostics: { effectiveRateBase, regulatedEquity, retention, distributableEquityCashFlow, regulatedEquityValueCr },
     guards,
   };
 }

@@ -38,6 +38,8 @@ const CASES: readonly SectorCaseInput[] = [
     costOfEquity: 0.11,
     terminalGrowth: 0.04,
     netDebtCr: 600,
+    minorityClaimCr: 0,
+    nonOperatingAssetsCr: 0,
   },
   {
     caseType: "telecom-network",
@@ -282,6 +284,23 @@ describe("sector-native valuation cases", () => {
       reasonCodes: ["model-not-sector-bound"],
     });
   });
+  it("values regulated equity at B(ROE − g)/(ke − g) and bridges the minority out of it", () => {
+    const utility = CASES[0]!;
+    if (utility.caseType !== "utility-rab") throw new Error("fixture mismatch");
+    // Rate base = 1,000 + 100 × 0.5 + 50 − 20 = 1,080; equity = 1,080 × 0.4 = 432;
+    // retention = 0.04 / 0.14; flow = 432 × (0.14 − 0.04) = 43.2; value = 43.2 / 0.07.
+    // Year-end equity times ROE is next year's earnings: no further (1 + g).
+    const plain = executeSectorCase(utility);
+    if (plain.status !== "computed") throw new Error(plain.reasonCodes.join(", "));
+    expect(plain.equityValueCr).toBeCloseTo(43.2 / 0.07, 6);
+    expect(plain.enterpriseValueCr).toBeCloseTo(43.2 / 0.07 + 600, 6);
+    const bridged = executeSectorCase({ ...utility, minorityClaimCr: 100, nonOperatingAssetsCr: 30 });
+    if (bridged.status !== "computed") throw new Error(bridged.reasonCodes.join(", "));
+    expect(bridged.equityValueCr).toBeCloseTo(43.2 / 0.07 - 100 + 30, 6);
+    // The enterprise value is the regulated business's, before the minority.
+    expect(bridged.enterpriseValueCr).toBeCloseTo(plain.enterpriseValueCr!, 6);
+  });
+
   it("taxes the cyclical case after depreciation and bridges minority and carved-out assets", () => {
     const cyclical = CASES.find((input) => input.caseType === "cyclical-mid-cycle");
     if (cyclical?.caseType !== "cyclical-mid-cycle") throw new Error("fixture mismatch");

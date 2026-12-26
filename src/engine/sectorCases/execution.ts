@@ -13,7 +13,7 @@ import { CURRENT_SECTOR_CASE_REGISTRY, type SectorCaseRegistry } from "./registr
 const BASE_KEYS = ["caseType", "issuerId", "asOf", "companyType", "sharesOutstandingCr", "evidence"] as const;
 
 const NUMBER_FIELDS: Readonly<Record<SectorCaseType, readonly string[]>> = {
-  "utility-rab": ["regulatedRateBaseCr", "constructionWorkInProgressCr", "cwipEligibilityPct", "regulatoryAssetsCr", "regulatoryLiabilitiesCr", "regulatedEquityWeight", "allowedReturnOnEquity", "costOfEquity", "terminalGrowth", "netDebtCr"],
+  "utility-rab": ["regulatedRateBaseCr", "constructionWorkInProgressCr", "cwipEligibilityPct", "regulatoryAssetsCr", "regulatoryLiabilitiesCr", "regulatedEquityWeight", "allowedReturnOnEquity", "costOfEquity", "terminalGrowth", "netDebtCr", "minorityClaimCr", "nonOperatingAssetsCr"],
   "telecom-network": ["subscribersMillions", "monthlyArpuInr", "reportedAnnualRevenueCr", "ebitdaMargin", "cashTaxRate", "maintenanceCapexPctRevenue", "spectrumRenewalCapexPctRevenue", "costOfOperations", "terminalGrowth", "netDebtCr", "spectrumObligationsCr", "leaseLiabilitiesCr"],
   "bank-equity": ["commonBookValueCr", "sustainableRoe", "costOfEquity", "terminalGrowth", "capitalAdequacyPct", "minimumCapitalAdequacyPct"],
   "nbfc-funding": ["commonBookValueCr", "assetsUnderManagementCr", "sustainableRoa", "leverage", "assetYield", "costOfBorrowing", "creditCost", "costOfEquity", "terminalGrowth", "capitalAdequacyPct", "minimumCapitalAdequacyPct", "requiredCapitalBufferPct"],

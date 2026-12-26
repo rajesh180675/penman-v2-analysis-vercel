@@ -1363,6 +1363,7 @@ function runSeadeSectorCase(args: {
   const baseCard = valuation?.scenarios.find((card) => card.key === "base") ?? null;
   const runValuation = baseCard
     ? {
+      ke: baseCard.assumptions.ke,
       kw: baseCard.assumptions.kw,
       terminalGrowth: baseCard.assumptions.g,
       minorityClaimCr: baseCard.valuation.minorityClaim,

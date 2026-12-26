@@ -11,7 +11,7 @@ describe("33-company governed sector onboarding", () => {
     evidence: { "utility.rate-base": ["fact:rab"], "utility.tariff-return": ["source:tariff"], "utility.capital-structure": ["fact:capital"] },
     regulatedRateBaseCr: 100_000, constructionWorkInProgressCr: 10_000, cwipEligibilityPct: 0.5,
     regulatoryAssetsCr: 1_000, regulatoryLiabilitiesCr: 500, regulatedEquityWeight: 0.4,
-    allowedReturnOnEquity: 0.14, costOfEquity: 0.11, terminalGrowth: 0.04, netDebtCr: 60_000,
+    allowedReturnOnEquity: 0.14, costOfEquity: 0.11, terminalGrowth: 0.04, netDebtCr: 60_000, minorityClaimCr: 0, nonOperatingAssetsCr: 0,
   };
   it("gives every registry issuer an explicit applicable or not-applicable state", () => {
     const manifest = buildSectorOnboardingManifest(companies);
@@ -25,7 +25,7 @@ describe("33-company governed sector onboarding", () => {
   it("selects a case only after reviewed evidence is complete", () => {
     const ntpc = companies.find((company) => company.ticker === "NTPC")!;
     const row = buildSectorOnboardingManifest([ntpc], [{
-      sidecarId: "ntpc-rab-v1", issuerId: "NTPC", caseType: "utility-rab", schemaVersion: "utility-rab-case-v1",
+      sidecarId: "ntpc-rab-v1", issuerId: "NTPC", caseType: "utility-rab", schemaVersion: "utility-rab-case-v2",
       reviewedAt: "2026-07-12T00:00:00.000Z", reviewerPrincipalId: "reviewer-1", status: "approved",
       evidence: { "utility.rate-base": ["fact:rab"], "utility.tariff-return": ["source:tariff"], "utility.capital-structure": ["fact:capital"] },
       caseInput,
@@ -38,8 +38,8 @@ describe("33-company governed sector onboarding", () => {
     const ntpc = companies.find((company) => company.ticker === "NTPC")!;
     const evidence = { "utility.rate-base": ["fact:rab"], "utility.tariff-return": ["source:tariff"], "utility.capital-structure": ["fact:capital"] };
     const row = buildSectorOnboardingManifest([ntpc], [
-      { sidecarId: "ntpc-rab-v2", issuerId: "NTPC", caseType: "utility-rab", schemaVersion: "utility-rab-case-v1", reviewedAt: "2026-07-13T00:00:00.000Z", reviewerPrincipalId: "reviewer-2", status: "rejected", evidence, caseInput },
-      { sidecarId: "ntpc-rab-v1", issuerId: "NTPC", caseType: "utility-rab", schemaVersion: "utility-rab-case-v1", reviewedAt: "2026-07-12T00:00:00.000Z", reviewerPrincipalId: "reviewer-1", status: "approved", evidence, caseInput },
+      { sidecarId: "ntpc-rab-v2", issuerId: "NTPC", caseType: "utility-rab", schemaVersion: "utility-rab-case-v2", reviewedAt: "2026-07-13T00:00:00.000Z", reviewerPrincipalId: "reviewer-2", status: "rejected", evidence, caseInput },
+      { sidecarId: "ntpc-rab-v1", issuerId: "NTPC", caseType: "utility-rab", schemaVersion: "utility-rab-case-v2", reviewedAt: "2026-07-12T00:00:00.000Z", reviewerPrincipalId: "reviewer-1", status: "approved", evidence, caseInput },
     ], "2026-07-13T12:00:00.000Z")[0]!;
     expect(row.status).toBe("blocked");
     expect(row.sidecarId).toBe("ntpc-rab-v2");

@@ -12,7 +12,7 @@ export const SECTOR_CASE_DEFINITIONS = [
     caseType: "utility-rab",
     label: "Utility regulated asset base",
     modelId: "sector.utility.rab-ddm",
-    inputContract: "utility-rab-case-v1",
+    inputContract: "utility-rab-case-v2",
     companyTypes: ["utility"],
     requiredEvidenceIds: ["utility.rate-base", "utility.tariff-return", "utility.capital-structure"],
     description: "Allowed-return equity cash flow on an evidence-backed regulated rate base.",
@@ -167,7 +167,7 @@ export class SectorCaseRegistry {
 
 function finiteInputValues(input: SectorCaseInput): readonly number[] {
   switch (input.caseType) {
-    case "utility-rab": return [input.sharesOutstandingCr, input.regulatedRateBaseCr, input.constructionWorkInProgressCr, input.cwipEligibilityPct, input.regulatoryAssetsCr, input.regulatoryLiabilitiesCr, input.regulatedEquityWeight, input.allowedReturnOnEquity, input.costOfEquity, input.terminalGrowth, input.netDebtCr];
+    case "utility-rab": return [input.sharesOutstandingCr, input.regulatedRateBaseCr, input.constructionWorkInProgressCr, input.cwipEligibilityPct, input.regulatoryAssetsCr, input.regulatoryLiabilitiesCr, input.regulatedEquityWeight, input.allowedReturnOnEquity, input.costOfEquity, input.terminalGrowth, input.netDebtCr, input.minorityClaimCr, input.nonOperatingAssetsCr];
     case "telecom-network": return [input.sharesOutstandingCr, input.subscribersMillions, input.monthlyArpuInr, input.reportedAnnualRevenueCr, input.ebitdaMargin, input.cashTaxRate, input.maintenanceCapexPctRevenue, input.spectrumRenewalCapexPctRevenue, input.costOfOperations, input.terminalGrowth, input.netDebtCr, input.spectrumObligationsCr, input.leaseLiabilitiesCr];
     case "bank-equity": return [input.sharesOutstandingCr, input.commonBookValueCr, input.sustainableRoe, input.costOfEquity, input.terminalGrowth, input.capitalAdequacyPct, input.minimumCapitalAdequacyPct];
     case "nbfc-funding": return [input.sharesOutstandingCr, input.commonBookValueCr, input.assetsUnderManagementCr, input.sustainableRoa, input.leverage, input.assetYield, input.costOfBorrowing, input.creditCost, input.costOfEquity, input.terminalGrowth, input.capitalAdequacyPct, input.minimumCapitalAdequacyPct, input.requiredCapitalBufferPct];
@@ -222,7 +222,7 @@ export function evaluateSectorCaseEligibility(
   if (!finiteInputValues(input).every(Number.isFinite)) invalidReasons.push("non-finite-input");
   switch (input.caseType) {
     case "utility-rab":
-      if (!(input.regulatedRateBaseCr > 0) || ![input.constructionWorkInProgressCr, input.regulatoryAssetsCr, input.regulatoryLiabilitiesCr].every(isNonNegative)) invalidReasons.push("utility-balance-input-invalid");
+      if (!(input.regulatedRateBaseCr > 0) || ![input.constructionWorkInProgressCr, input.regulatoryAssetsCr, input.regulatoryLiabilitiesCr, input.minorityClaimCr, input.nonOperatingAssetsCr].every(isNonNegative)) invalidReasons.push("utility-balance-input-invalid");
       if (![input.cwipEligibilityPct, input.regulatedEquityWeight, input.allowedReturnOnEquity, input.costOfEquity].every(isFraction) || !(input.costOfEquity > 0 && input.costOfEquity > input.terminalGrowth)) invalidReasons.push("utility-rate-input-invalid");
       break;
     case "telecom-network":

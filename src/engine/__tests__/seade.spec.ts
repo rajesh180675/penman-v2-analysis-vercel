@@ -145,6 +145,7 @@ describe.sequential("SEADE — sector evidence auto-derivation (real data)", () 
       "regulatedRateBaseCr", "constructionWorkInProgressCr", "cwipEligibilityPct",
       "regulatoryAssetsCr", "regulatoryLiabilitiesCr", "regulatedEquityWeight",
       "allowedReturnOnEquity", "costOfEquity", "terminalGrowth", "netDebtCr",
+      "minorityClaimCr", "nonOperatingAssetsCr",
     ] as const) {
       expect(prov[field], `missing provenance for ${field}`).toBeDefined();
       expect(prov[field]!.formula.length).toBeGreaterThan(0);
@@ -152,6 +153,33 @@ describe.sequential("SEADE — sector evidence auto-derivation (real data)", () 
     }
     // Rate base must be a direct observation (high confidence).
     expect(prov["regulatedRateBaseCr"]!.confidence).toBe("high");
+    // The allowed return is the regulation's, cited; no longer a 15% prior.
+    expect(prov["allowedReturnOnEquity"]!.priorUsed).toBeNull();
+    expect(prov["allowedReturnOnEquity"]!.sourceFields).toEqual(["cerc:tariff-regulations-2024:reg-30(2)"]);
+    const inputs = res.derived!.inputs;
+    if (inputs.caseType !== "utility-rab") throw new Error("case mismatch");
+    expect(inputs.allowedReturnOnEquity).toBe(0.155);
+    expect(inputs.evidence["utility.tariff-return"]).toContain("cerc:tariff-regulations-2024:reg-30(2)");
+    // Outside a run, ke and g are config priors, and the evidence says so.
+    expect(inputs.evidence["utility.tariff-return"]).toContain("seade:prior:config-ke-g");
+    // NTPC's book minority (₹7,051 Cr) is bridged out of the common holders' value.
+    expect(inputs.minorityClaimCr).toBeGreaterThan(7_000);
+  });
+
+  it("values a utility at the run's ke and g when the run supplies them", () => {
+    if (!powergrid) return;
+    const runValuation = { ke: 0.0955, kw: 0.08, terminalGrowth: 0.03, minorityClaimCr: 0, nonOperatingAssetsCr: 0, source: "test run" };
+    const res = deriveSectorCase({
+      issuerId: "POWERGRID", companyType: "utility",
+      periods: powergrid.periods, config: powergrid.config, sharesOutstandingCr: powergrid.shares,
+      runValuation,
+    });
+    const inputs = res.derived!.inputs;
+    if (inputs.caseType !== "utility-rab") throw new Error("case mismatch");
+    expect(inputs.costOfEquity).toBe(0.0955);
+    expect(inputs.terminalGrowth).toBe(0.03);
+    expect(inputs.evidence["utility.tariff-return"]).toContain("run:base-case:ke-g");
+    expect(res.derived!.provenance["costOfEquity"]!.priorUsed).toBeNull();
   });
 
   it("telecom derivation returns insufficient-evidence (not a fabricated input) when subscriber/ARPU is unobservable", () => {
@@ -254,7 +282,7 @@ describe.sequential("SEADE — sector evidence auto-derivation (real data)", () 
 
   it("discounts a cyclical's FCFF at the run's kw and bridges the run's minority claim and carved stake", () => {
     if (!tatasteel) return;
-    const runValuation = { kw: 0.0925, terminalGrowth: 0.03, minorityClaimCr: 1_234, nonOperatingAssetsCr: 567, source: "test run" };
+    const runValuation = { ke: 0.12, kw: 0.0925, terminalGrowth: 0.03, minorityClaimCr: 1_234, nonOperatingAssetsCr: 567, source: "test run" };
     const res = deriveSectorCase({
       issuerId: "TATASTEEL", companyType: "cyclical",
       periods: tatasteel.periods, config: tatasteel.config, sharesOutstandingCr: tatasteel.shares,

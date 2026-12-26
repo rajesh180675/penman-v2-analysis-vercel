@@ -702,10 +702,10 @@ const CURRENT_MODEL_DEFINITIONS_MUTABLE: ValuationModelDefinition[] = [
 
   define({
     modelId: "sector.utility.rab-ddm",
-    modelVersion: "1.0.0",
+    modelVersion: "2.0.0",
     label: "Utility regulated-asset-base DDM",
     description: "Allowed-return equity cash flow on a reconciled regulated rate base, CWIP, and regulatory deferrals.",
-    inputContract: "utility-rab-case-v1",
+    inputContract: "utility-rab-case-v2",
     families: ["utility"],
     category: "intrinsic",
     lifecycle: "production",
@@ -713,7 +713,7 @@ const CURRENT_MODEL_DEFINITIONS_MUTABLE: ValuationModelDefinition[] = [
     requirements: [
       requirement("utility.rate-base", "fact", ["regulated-rate-base", "CWIP", "regulatory-assets", "regulatory-liabilities"], 1, "Trace-backed regulated asset base and deferrals."),
       requirement("utility.tariff-return", "assumption", ["allowed-ROE", "terminal-growth", "cost-of-equity"], 1, "Allowed-return and terminal tariff economics."),
-      requirement("utility.capital-structure", "fact", ["regulated-equity-weight", "net-debt", "diluted-shares"], 1, "Regulated capital structure and equity bridge."),
+      requirement("utility.capital-structure", "fact", ["regulated-equity-weight", "net-debt", "minority-claim", "non-operating-assets", "diluted-shares"], 1, "Regulated capital structure and equity bridge."),
     ],
     guards: [TERMINAL_SPREAD_GUARD, POSITIVE_SHARE_GUARD, FINITE_VALUE_GUARD],
     implementation: implementation("src/engine/sectorCases/calculators.ts", "executeSectorCase", "utility-rab", "partially-wired", "Typed computation is available through the sector-case registry; current audit runs do not infer it from utility routing."),

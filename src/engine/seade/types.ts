@@ -73,6 +73,8 @@ export interface SeadeInput {
 
 /** The capital cost, growth and equity bridge one analysis run settled on. */
 export interface SeadeRunValuation {
+  /** The cost of equity the run's base case discounts equity flows at. */
+  readonly ke: number;
   /** The operating cost of capital the run's base case discounts at. */
   readonly kw: number;
   readonly terminalGrowth: number;

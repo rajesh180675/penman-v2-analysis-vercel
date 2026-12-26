@@ -35,6 +35,10 @@ export interface UtilityRabCaseInput extends SectorCaseInputBase<"utility-rab"> 
   readonly costOfEquity: number;
   readonly terminalGrowth: number;
   readonly netDebtCr: number;
+  /** The minority's claim: regulated equity is weighted on CSE + MI, so the common holders' value excludes it. */
+  readonly minorityClaimCr: number;
+  /** Assets outside the regulated business the shareholders own (a carved-out arm's stake). */
+  readonly nonOperatingAssetsCr: number;
 }
 
 export interface TelecomNetworkCaseInput extends SectorCaseInputBase<"telecom-network"> {
