@@ -20,7 +20,9 @@ const path = require("node:path");
 const REPO_ROOT = path.resolve(__dirname, "..");
 const REGISTRY_PATH = path.join(REPO_ROOT, "public", "data", "companies", "registry.json");
 const OUTPUT_PATH = path.join(REPO_ROOT, "src", "engine", "nseSymbolRegistry.ts");
-const JS_REGISTRY_PATH = path.join(REPO_ROOT, "api", "market-data", "symbolRegistry.js");
+// Underscore-prefixed so Vercel does not deploy it as a function of its own;
+// api/market-data/snapshot.js imports it under this name.
+const JS_REGISTRY_PATH = path.join(REPO_ROOT, "api", "market-data", "_symbolRegistry.js");
 
 const HEADER = `/**
  * NSE Symbol Registry -- GENERATED FROM registry.json
@@ -39,9 +41,24 @@ const HEADER = `/**
 `;
 
 const FOOTER = `
+/** True when \`words\` occurs in \`text\` as whole words, not inside a longer word. */
+function containsWords(text: string, words: string): boolean {
+  if (!words) return false;
+  let from = 0;
+  for (;;) {
+    const at = text.indexOf(words, from);
+    if (at < 0) return false;
+    const before = at === 0 ? "" : text[at - 1]!;
+    const after = text[at + words.length] ?? "";
+    if (!/[a-z0-9]/i.test(before) && !/[a-z0-9]/i.test(after)) return true;
+    from = at + 1;
+  }
+}
+
 /**
  * Resolve NSE symbol from a company name/folder.
- * Tries exact match first, then case-insensitive, then partial.
+ * Tries exact match, then case-insensitive, then a known symbol, then a
+ * whole-word partial match.
  */
 export function resolveNseSymbol(companyNameOrFolder: string | null | undefined): string | null {
   if (!companyNameOrFolder) return null;
@@ -57,17 +74,18 @@ export function resolveNseSymbol(companyNameOrFolder: string | null | undefined)
     if (key.toLowerCase() === lower) return symbol;
   }
 
-  // Partial match (company name contains key or vice versa)
+  // A known NSE symbol passes through before any partial match: "LT" is
+  // Larsen & Toubro's symbol, and as a substring it is also in "HDFC Life
+  // Insurance Company Ltd", which a partial match reached first.
+  const upper = companyNameOrFolder.toUpperCase();
+  if (Object.values(NSE_SYMBOL_REGISTRY).includes(upper)) return upper;
+
+  // Partial match on whole words (company name contains key or vice versa)
   for (const [key, symbol] of Object.entries(NSE_SYMBOL_REGISTRY)) {
-    if (lower.includes(key.toLowerCase()) || key.toLowerCase().includes(lower)) {
+    const keyLower = key.toLowerCase();
+    if (containsWords(lower, keyLower) || containsWords(keyLower, lower)) {
       return symbol;
     }
-  }
-
-  // If the input is itself a known NSE symbol, pass through
-  const knownSymbols = Object.values(NSE_SYMBOL_REGISTRY);
-  if (knownSymbols.includes(companyNameOrFolder.toUpperCase())) {
-    return companyNameOrFolder.toUpperCase();
   }
 
   return null;
@@ -144,9 +162,9 @@ function main() {
   try { existingJs = fs.readFileSync(JS_REGISTRY_PATH, "utf-8"); } catch (_) { /* fresh */ }
   if (normalizeNewlines(existingJs) !== normalizeNewlines(jsBody)) {
     fs.writeFileSync(JS_REGISTRY_PATH, jsBody, "utf-8");
-    console.log(`+ wrote api/market-data/symbolRegistry.js (${entries.length} entries)`);
+    console.log(`+ wrote api/market-data/_symbolRegistry.js (${entries.length} entries)`);
   } else {
-    console.log(`api/market-data/symbolRegistry.js already up to date (${entries.length} entries)`);
+    console.log(`api/market-data/_symbolRegistry.js already up to date (${entries.length} entries)`);
   }
 }
 
