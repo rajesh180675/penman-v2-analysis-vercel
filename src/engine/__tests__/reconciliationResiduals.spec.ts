@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { evaluateReconciliationResiduals } from "../reconciliationResiduals";
 import { computeRecastPeriod } from "../PenmanNissimEngine";
 import { DEFAULT_CONFIG, RawPeriodData, RecastPeriod } from "../types";
+import { processCompanyDataFull } from "../pipeline";
 
 function mkPeriod(period_end: string, overrides?: Partial<RecastPeriod>): RecastPeriod {
   return {
@@ -1201,5 +1202,41 @@ describe("evaluateReconciliationResiduals", () => {
     expect(check?.status).toBe("failed");
     expect(check?.role).not.toBe("diagnostic");
     expect(summary.status).toBe("failed");
+  });
+});
+
+describe("what counts as evidence of reconciliation", () => {
+  // Two periods carrying only total assets, equity, borrowings, sales and
+  // profit: no check that tests the statements has its inputs.
+  const sparse = (period_end: string, ta: number, se: number, sales: number, pat: number): RawPeriodData => ({
+    company_id: "SPARSE",
+    period_end,
+    raw_metric_values: {
+      "Total Assets__BalanceSheet": ta,
+      "Total Stockholders' Equity__BalanceSheet": se,
+      "Long Term Borrowings__BalanceSheet": ta * 0.2,
+      "Revenue From Operations__ProfitLoss": sales,
+      "Profit After Tax__ProfitLoss": pat,
+      "Profit Before Tax__ProfitLoss": pat * 1.3,
+    },
+  });
+  const config = { ...DEFAULT_CONFIG, company_type: "industrial" as const, ticker: "SPARSE" };
+
+  it("is not the kw provenance check alone: a run with nothing else is insufficient evidence", () => {
+    // It used to be "confirmed", the kw check its only gating check.
+    const periods = processCompanyDataFull([sparse("2024-03-31", 1000, 500, 900, 60), sparse("2025-03-31", 1100, 540, 1000, 70)], config).periods;
+    const result = evaluateReconciliationResiduals({ recastData: periods, config });
+    expect(result.checks.filter((c) => c.role !== "diagnostic").map((c) => c.key)).toEqual(
+      expect.arrayContaining(["kw-consistency-bridge"]),
+    );
+    expect(result.status).toBe("insufficient-evidence");
+    expect(result.readiness?.accountsMonitored).toBe(0);
+  });
+
+  it("still fails on a kw charged without a structural one, with nothing else to go on", () => {
+    const periods = processCompanyDataFull([sparse("2024-03-31", 1000, 500, 900, 60), sparse("2025-03-31", 1100, 540, 1000, 70)], config).periods;
+    const unstamped = periods.map((period, i) => (i === periods.length - 1 ? { ...period, kwStructural: null } : period));
+    const result = evaluateReconciliationResiduals({ recastData: unstamped as RecastPeriod[], config });
+    expect(result.status).toBe("failed");
   });
 });
