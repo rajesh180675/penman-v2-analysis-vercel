@@ -186,11 +186,17 @@ export async function parseCapitalineZip(
     throw new Error(`Failed to open ZIP: ${msg}`, { cause: e });
   }
 
-  const fileEntries = Object.values(zip.files).filter(
-    (f) =>
-      !f.dir &&
-      /\.(xls|html?|xml|csv)$/i.test(f.name.split("/").pop() ?? "")
-  );
+  // In name order, not the archive's: where two files of the same standard
+  // carry the same line with different values, the first file read keeps it,
+  // so the archive's own order decided the figure (the same export re-zipped
+  // could value differently). Those conflicts are counted below.
+  const fileEntries = Object.values(zip.files)
+    .filter(
+      (f) =>
+        !f.dir &&
+        /\.(xls|html?|xml|csv)$/i.test(f.name.split("/").pop() ?? "")
+    )
+    .sort((left, right) => (left.name < right.name ? -1 : left.name > right.name ? 1 : 0));
 
   if (fileEntries.length > MAX_ZIP_ENTRIES) {
     throw new Error(`ZIP contains too many candidate files (${fileEntries.length}); max allowed is ${MAX_ZIP_ENTRIES}.`);
@@ -213,6 +219,7 @@ export async function parseCapitalineZip(
   // All files in a Capitaline export should share the same unit, but we
   // collect per-file detections and pick the most common non-null result.
   const detectedUnits: CurrencyUnit[] = [];
+  let samePrecedenceConflicts = 0;
 
   /* 2. Parse each file */
   // Phase A: track which standards contribute to which period for provenance.
@@ -449,6 +456,8 @@ export async function parseCapitalineZip(
             } else if (newPrec === oldPrec && ex.value === null && v.value !== null) {
               // Same precedence, null gets filled by non-null.
               target.set(k, v);
+            } else if (newPrec === oldPrec && ex.value !== null && v.value !== null && ex.value !== v.value) {
+              samePrecedenceConflicts += 1;
             } else if (newPrec < oldPrec && ex.value === null && v.value !== null) {
               // Lower-precedence fills null gap from higher-precedence.
               target.set(k, v);
@@ -653,6 +662,7 @@ export async function parseCapitalineZip(
       totalBaseKeys: firstPeriodKeys.length,
       baseKeyCollisions: collisions,
       byStatement: byStmt,
+      samePrecedenceConflicts,
     },
     warnings,
     sample: { headerRow: sampleHeaderRow, firstRows: sampleRows },
