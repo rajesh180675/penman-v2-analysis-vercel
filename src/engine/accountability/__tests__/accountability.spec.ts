@@ -395,5 +395,15 @@ describe("frozen forecasts scored against filings", () => {
     expect(years(scoreSnapshotAgainstFilings(snapshot() as never, [filings[0]!, { ...filings[1]!, discontinuedOperations: 4 }, fy2027]))).toEqual(["2026-03-31", "2027-03-31"]);
     const atCutoff = scoreSnapshotAgainstFilings(snapshot() as never, [{ ...filings[0]!, discontinuedOperations: 40 }, filings[1]!, fy2027]);
     expect([years(atCutoff), atCutoff.businessChange]).toEqual([["2026-03-31", "2027-03-31"], null]);
+    // Filed first in a year to date, before its year is: the year in progress is not scored on months
+    // that include the disposal (it used to be, until the annual filing arrived).
+    const ytdChange = scoreSnapshotAgainstFilings(
+      snapshot() as never,
+      filings,
+      [ytd("2026-03-31", "2025-06-30", 260), { ...ytd("2027-03-31", "2026-06-30", 280), discontinuedOperations: 5 }],
+    );
+    expect(years(ytdChange)).toEqual(["2026-03-31"]);
+    expect(ytdChange.businessChange).toEqual({ fiscalYearEnd: "2027-03-31", discontinuedOperations: 5, yearToDate: { through: "2026-06-30", months: 3 } });
+    expect(businessChangeNote(ytdChange.businessChange!)).toBe("the 3-month filing to 2026-06-30 reports ₹5 Cr of discontinued operations, a business sold or demerged since, so the year to 2027-03-31 and later years describe another business");
   });
 });
