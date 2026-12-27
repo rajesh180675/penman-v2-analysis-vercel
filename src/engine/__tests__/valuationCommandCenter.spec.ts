@@ -289,7 +289,13 @@ describe("valuation command center", () => {
     expect(out.scenarios.find((scenario) => scenario.key === "base")?.intrinsicPerShare).toBeGreaterThan(0);
     expect(out.scenarios.find((scenario) => scenario.key === "stress")?.intrinsicPerShare).toBeGreaterThan(0);
     expect(["interesting", "high-conviction", "screaming-buy"]).toContain(out.signal.state);
-    expect(out.reverseDcf.impliedOwnerEarningsGrowth).not.toBeNull();
+    // A ₹1 price is below the value at the steepest decline searched: the solve
+    // ran and says so, rather than reporting the −25% bound as a solution.
+    expect(out.reverseDcf.impliedOwnerEarningsGrowth).toBeNull();
+    expect(out.reverseDcf.impliedGrowthOutsideSearch).toBe("below");
+    // …and the signal still reads it as the steepest pessimism, not missing
+    // data (Codex P2: the score fell back to null, the signal rungs to Infinity).
+    expect(out.opportunity.reverseDcfPessimismScore).toBe(100);
     expect(out.opportunity.qualityScore).toBeGreaterThan(60);
     expect(out.opportunity.requiredMarginOfSafetyPct).toBeGreaterThan(0.15);
     expect(out.scenarios.find((scenario) => scenario.key === "stress")?.expectedCagr).not.toBeNull();

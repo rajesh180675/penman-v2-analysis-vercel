@@ -14,6 +14,21 @@ const diagnostics: ReverseDcfDiagnostics = {
 };
 
 describe("buildMarketImpliedExpectationLedger", () => {
+  it("keeps a price above every growth path searched saturated, though no growth was solved", () => {
+    // Codex (P2): with the bound no longer returned as a solution, the growth
+    // row read "unavailable" and the ledger lost its saturation warning.
+    const ledger = buildMarketImpliedExpectationLedger({
+      marketPrice: 4072,
+      asOf: "2026-06-02",
+      reverseDcf: { ...diagnostics, impliedOwnerEarningsGrowth: null, spreadVsNormalizedGrowth: null, impliedTerminalROIC: 0.3, impliedKE: 0.09, impliedGrowthOutsideSearch: "above" },
+    });
+    const growth = ledger.rows.find((row) => row.key === "implied_growth")!;
+    expect(growth.value).toBeNull();
+    expect(growth.saturated).toBe(true);
+    expect(growth.interpretation).toBe("model_saturated");
+    expect(ledger.warning).toContain("beyond model caps");
+  });
+
   it("keeps reverse DCF as a market-expectations diagnostic with no intrinsic confidence effect", () => {
     const ledger = buildMarketImpliedExpectationLedger({
       marketPrice: 4072,

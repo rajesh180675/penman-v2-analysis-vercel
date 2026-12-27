@@ -36,6 +36,7 @@ import {
   type normalizeHistoricalSeries,
 } from "./helpers";
 import type { ValuationModelsOutput } from "./models";
+import { IMPLIED_GROWTH_SEARCH_HIGH, IMPLIED_GROWTH_SEARCH_LOW } from "./solvers";
 import type { ValuationSynthesisOutput } from "./synthesis";
 import type {
   ValuationCommandCenterOutput,
@@ -162,8 +163,17 @@ export function buildValuationReadModel(args: {
 
 
   const historicalCheapnessScore = historicalPercentile != null ? (1 - clamp(historicalPercentile, 0, 1)) * 100 : null;
-  const reverseDcfPessimismScore = reverseDcf.spreadVsNormalizedGrowth != null
-    ? clamp((sectorTemplate.normalizedGrowth - (sectorTemplate.normalizedGrowth + reverseDcf.spreadVsNormalizedGrowth)) / Math.max(sectorTemplate.normalizedGrowth, 0.01), 0, 1) * 100
+  // Outside the searched range the implied growth is unsolved, but bounded:
+  // a price below the steepest decline implies at most that decline, one above
+  // the highest growth at least that growth. The signal reads the bound; only
+  // an unsolvable reverse DCF (no price, no positive owner earnings) is missing.
+  const impliedGrowthForSignal = reverseDcf.impliedOwnerEarningsGrowth
+    ?? (reverseDcf.impliedGrowthOutsideSearch === "below" ? IMPLIED_GROWTH_SEARCH_LOW
+      : reverseDcf.impliedGrowthOutsideSearch === "above" ? IMPLIED_GROWTH_SEARCH_HIGH : null);
+  const spreadForSignal = reverseDcf.spreadVsNormalizedGrowth
+    ?? (impliedGrowthForSignal != null ? impliedGrowthForSignal - sectorTemplate.normalizedGrowth : null);
+  const reverseDcfPessimismScore = spreadForSignal != null
+    ? clamp((sectorTemplate.normalizedGrowth - (sectorTemplate.normalizedGrowth + spreadForSignal)) / Math.max(sectorTemplate.normalizedGrowth, 0.01), 0, 1) * 100
     : null;
 
   const opportunityScore = clamp(
@@ -328,7 +338,7 @@ export function buildValuationReadModel(args: {
     ...(stressCard?.marginOfSafetyPct != null && stressCard.marginOfSafetyPct >= requiredMarginOfSafetyPct
       ? ["Stress-case value still clears the quality-adjusted margin-of-safety hurdle."]
       : []),
-    ...(reverseDcf.impliedOwnerEarningsGrowth != null && reverseDcf.impliedOwnerEarningsGrowth < sectorTemplate.normalizedGrowth * 0.75
+    ...(impliedGrowthForSignal != null && impliedGrowthForSignal < sectorTemplate.normalizedGrowth * 0.75
       ? ["Reverse DCF shows the market is pricing a subdued owner-earnings path."]
       : []),
     ...(qualityScore >= 80 ? ["Accounting quality, balance-sheet resilience, and cash conversion remain strong."] : []),
@@ -349,7 +359,7 @@ export function buildValuationReadModel(args: {
     && (stressCard?.marginOfSafetyPct ?? -1) >= requiredMarginOfSafetyPct
     && (baseCard?.marginOfSafetyPct ?? -1) >= requiredMarginOfSafetyPct + 0.12
     && (historicalPercentile ?? 1) <= sectorTemplate.historicalExtremePercentile
-    && (reverseDcf.impliedOwnerEarningsGrowth ?? Infinity) <= sectorTemplate.normalizedGrowth * 0.8
+    && (impliedGrowthForSignal ?? Infinity) <= sectorTemplate.normalizedGrowth * 0.8
   ) {
     state = clampStateRank(5);
     summary = state === "screaming-buy"
@@ -360,7 +370,7 @@ export function buildValuationReadModel(args: {
     && opportunityScore >= 80
     && (stressCard?.marginOfSafetyPct ?? -1) >= requiredMarginOfSafetyPct * 0.8
     && (baseCard?.marginOfSafetyPct ?? -1) >= requiredMarginOfSafetyPct
-    && (reverseDcf.impliedOwnerEarningsGrowth ?? Infinity) <= sectorTemplate.normalizedGrowth * 1.05
+    && (impliedGrowthForSignal ?? Infinity) <= sectorTemplate.normalizedGrowth * 1.05
   ) {
     state = clampStateRank(4);
     summary = state === "high-conviction"

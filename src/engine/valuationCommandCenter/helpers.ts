@@ -5,11 +5,14 @@ import type { LegacyValuationPeriodInput } from "../forecastState/legacyAdapter"
 import { resolveShareBasis, toPerShare } from "../shareCountTools";
 import { SOTPResult } from "../sotpValuation";
 import {
+  IMPLIED_GROWTH_SEARCH_HIGH,
+  IMPLIED_GROWTH_SEARCH_LOW,
+  impliedGrowthOutsideSearch,
   solveImpliedKeFromOwnerEarnings,
   solveImpliedTerminalRoicFromValue,
   solveImpliedGrowthForTarget,
 } from "./solvers";
-import { formatPct } from "./formatters";
+import { formatPct, formatPerShare } from "./formatters";
 import {
   ValuationScenarioCard,
   DcfCashFlowDiagnostics,
@@ -106,6 +109,48 @@ export function carryValueToPriceDate(
     carried = carried * (1 + ke) - Math.max(dividendsPerShare[year] ?? 0, 0);
   }
   return Math.max(carried * Math.pow(1 + ke, remaining), 0);
+}
+
+/**
+ * The inverse of carryValueToPriceDate: what a price at its own date is worth
+ * at the valuation date, at ke, with the distributions paid in between added
+ * back (P₀ = (P₁ + d₁) / (1 + ke)). A reverse DCF solves the valuation-date
+ * fundamentals for the price; set against today's price unadjusted, a run
+ * eighteen months behind its price reads the market as wanting ~17% more
+ * than it does.
+ */
+export function discountPriceToValuationDate(
+  price: number | null,
+  ke: number,
+  years: number,
+  dividendsPerShare: readonly number[],
+): number | null {
+  if (price == null || !Number.isFinite(price)) return null;
+  if (!(years > 0)) return price;
+  const whole = Math.floor(years);
+  let value = price / Math.pow(1 + ke, years - whole);
+  for (let year = whole - 1; year >= 0; year -= 1) {
+    value = (value + Math.max(dividendsPerShare[year] ?? 0, 0)) / (1 + ke);
+  }
+  return value;
+}
+
+/**
+ * The industrial price at the valuation date: the whole price (on the
+ * valuation's share count) brought back to that date, less the anchor-date
+ * stake in assets outside the valued operations. A card adds that stake to its
+ * anchor value and carries the total, so this is its inverse; taking the stake
+ * off today's price first would discount the stake too.
+ */
+export function industrialPriceAtValuationDate(args: {
+  readonly price: number | null;
+  readonly nonOperatingPerShare: number;
+  readonly ke: number;
+  readonly years: number;
+  readonly dividendsPerShare: readonly number[];
+}): number | null {
+  const total = discountPriceToValuationDate(args.price, args.ke, args.years, args.dividendsPerShare);
+  return total != null ? total - args.nonOperatingPerShare : null;
 }
 
 /**
@@ -243,18 +288,33 @@ export function deriveBaseGrowthPath(card: ValuationScenarioCard | null, fallbac
 }
 
 export function buildReverseDcfExpectation(args: {
+  /** The industrial price at the valuation date (discountPriceToValuationDate), the date of the fundamentals it is solved against. */
   marketPrice: number | null;
+  /**
+   * The price as quoted, on the valuation's share count and including the
+   * assets outside the valued operations (a carved arm's stake). The implied
+   * ke is solved against it, carrying each candidate value forward at that
+   * candidate ke: a price discounted once at the base ke is the wrong target
+   * for any other.
+   */
+  priceDate?: {
+    readonly price: number | null;
+    readonly years: number;
+    readonly dividendsPerShare: readonly number[];
+    readonly nonOperatingPerShare: number;
+  } | undefined;
   diagnostics: DcfCashFlowDiagnostics;
   baseCard: ValuationScenarioCard | null;
   keBase: number;
+  /** The kw the base card's valuation settled on (S-9.4C). */
   kwBase: number;
   cse0: number;
   noaT: number;
   shares: number | null;
   normalizedGrowth: number;
   terminalGrowth: number;
-}) {
-  const impliedOwnerEarningsGrowth = solveImpliedGrowthForTarget({
+}): ReverseDcfDiagnostics {
+  const growthParams = {
     ownerEarningsPerShare: args.diagnostics.ownerEarningsPerShare,
     targetPrice: args.marketPrice,
     ke: args.keBase,
@@ -262,7 +322,9 @@ export function buildReverseDcfExpectation(args: {
     normalizedGrowth: args.normalizedGrowth,
     horizon: deriveBaseGrowthPath(args.baseCard, args.normalizedGrowth).length,
     growthFadeAlpha: 0.7,
-  });
+  };
+  const impliedOwnerEarningsGrowth = solveImpliedGrowthForTarget(growthParams);
+  const outsideSearch = impliedOwnerEarningsGrowth == null ? impliedGrowthOutsideSearch(growthParams) : null;
 
   const impliedTerminalROIC = solveImpliedTerminalRoicFromValue({
     targetPrice: args.marketPrice,
@@ -272,14 +334,19 @@ export function buildReverseDcfExpectation(args: {
     kw: args.kwBase,
   });
 
+  const priceDate = args.priceDate;
+  const carryToPrice = priceDate != null && priceDate.years > 0 && priceDate.price != null;
   const impliedKE = solveImpliedKeFromOwnerEarnings({
-    targetPrice: args.marketPrice,
+    targetPrice: carryToPrice ? priceDate.price : args.marketPrice,
     ownerEarningsPerShare: args.diagnostics.ownerEarningsPerShare,
     growthPath: deriveBaseGrowthPath(args.baseCard, args.normalizedGrowth),
     terminalGrowth: args.terminalGrowth,
+    toTarget: carryToPrice
+      ? (value, ke) => carryValueToPriceDate(value + priceDate.nonOperatingPerShare, ke, priceDate.years, priceDate.dividendsPerShare)
+      : undefined,
   });
 
-  const reverseDcfDescription = describeExpectations(impliedOwnerEarningsGrowth, args.normalizedGrowth);
+  const reverseDcfDescription = describeExpectations(impliedOwnerEarningsGrowth, args.normalizedGrowth, outsideSearch, args.diagnostics.ownerEarningsPerShare);
   const crossCheckSpread = args.baseCard ? computeCrossCheckSpread(args.baseCard.valuation) : null;
   const expectationLabel = extendExpectationLabel(
     reverseDcfDescription.expectationLabel,
@@ -304,8 +371,9 @@ export function buildReverseDcfExpectation(args: {
       shares: args.shares,
       normalizedGrowth: args.normalizedGrowth,
     }),
-    marketExpectationLabel: marketExpectationLabel(impliedOwnerEarningsGrowth, impliedTerminalROIC, impliedKE, args.keBase, args.normalizedGrowth),
+    marketExpectationLabel: marketExpectationLabel(impliedOwnerEarningsGrowth, impliedTerminalROIC, impliedKE, args.keBase, args.normalizedGrowth, outsideSearch, args.diagnostics.ownerEarningsPerShare),
     spreadVsNormalizedGrowth: reverseDcfDescription.spreadVsNormalizedGrowth,
+    impliedGrowthOutsideSearch: outsideSearch,
   } satisfies ReverseDcfDiagnostics;
 }
 
@@ -456,10 +524,21 @@ export function persistenceConvictionCap(persistenceScore: number): ValuationSig
 
 
 
-export function describeExpectations(impliedGrowth: number | null, normalizedGrowth: number) {
+export function describeExpectations(
+  impliedGrowth: number | null,
+  normalizedGrowth: number,
+  outsideSearch: "above" | "below" | null = null,
+  ownerEarningsPerShare: number | null = null,
+) {
   if (impliedGrowth == null) {
     return {
-      expectationLabel: "Insufficient price or owner-earnings data for reverse DCF.",
+      expectationLabel: ownerEarningsPerShare != null && ownerEarningsPerShare <= 0
+        ? `Owner earnings are ${formatPerShare(ownerEarningsPerShare)} a share, not positive, so no growth path values the company at the price.`
+        : outsideSearch === "above"
+        ? `The price is above the value at ${formatPct(IMPLIED_GROWTH_SEARCH_HIGH, 0)} near-term owner-earnings growth, the most the reverse DCF searches: no growth path in range reaches it.`
+        : outsideSearch === "below"
+          ? `The price is below the value at a ${formatPct(-IMPLIED_GROWTH_SEARCH_LOW, 0)} annual owner-earnings decline, the steepest the reverse DCF searches.`
+          : "Insufficient price or owner-earnings data for reverse DCF.",
       spreadVsNormalizedGrowth: null,
     };
   }
@@ -490,8 +569,21 @@ export function describeExpectations(impliedGrowth: number | null, normalizedGro
 
 
 /** Generate high-level label describing what the market is pricing. */
-export function marketExpectationLabel(impliedGrowth: number | null, impliedROIC: number | null, impliedKE: number | null, ke: number, normalizedGrowth: number) {
-  if (impliedGrowth == null) return "Insufficient data";
+export function marketExpectationLabel(
+  impliedGrowth: number | null,
+  impliedROIC: number | null,
+  impliedKE: number | null,
+  ke: number,
+  normalizedGrowth: number,
+  outsideSearch: "above" | "below" | null = null,
+  ownerEarningsPerShare: number | null = null,
+) {
+  if (impliedGrowth == null) {
+    if (outsideSearch === "above") return "Priced above every growth path searched";
+    if (outsideSearch === "below") return "Priced below the steepest decline searched";
+    if (ownerEarningsPerShare != null && ownerEarningsPerShare <= 0) return "Owner earnings not positive — no growth implied";
+    return "Insufficient data";
+  }
   if (impliedGrowth < 0 && impliedROIC != null && impliedROIC < ke) return "Value trap — declining growth with poor returns";
   if (impliedGrowth > normalizedGrowth * 1.5 && impliedROIC != null && impliedROIC > 0.25) return "Aggressive growth + quality priced in";
   if (impliedGrowth <= normalizedGrowth * 0.5 && impliedKE != null && impliedKE > ke + 0.05) return "Market prices high risk, low growth";

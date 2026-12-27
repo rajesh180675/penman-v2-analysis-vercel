@@ -44,7 +44,11 @@ describe("valuation models stage", () => {
     expect(models.epv).toEqual(cc.epv);
     // Every price-dependent model was valued against the price, not skipped.
     expect(cc.epv?.marginOfSafety).not.toBeNull();
-    expect(cc.reverseDcf.impliedOwnerEarningsGrowth).not.toBeNull();
+    // Asian Paints at ₹2,400 sits above the value at the 45% growth the reverse
+    // DCF searches: it ran, and says no growth in range reaches the price (it
+    // used to report the 45% bound as the growth the market implies).
+    expect(cc.reverseDcf.impliedOwnerEarningsGrowth).toBeNull();
+    expect(cc.reverseDcf.impliedGrowthOutsideSearch).toBe("above");
   });
 
   it("values each card at the ke its forecast case was built on, not the stage's", () => {

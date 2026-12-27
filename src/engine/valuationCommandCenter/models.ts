@@ -25,7 +25,7 @@ import type { ResolvedShareBasis } from "../shareCountTools";
 import type { EngineConfig, RecastPeriod } from "../types";
 import type { resolveValuationSectorTemplate } from "../valuationSectorTemplates";
 import { buildClassAModels, buildScenarioCards, buildSotpAssessment } from "./builders";
-import { buildReverseDcfExpectation, type computeCashFlowDiagnostics } from "./helpers";
+import { buildReverseDcfExpectation, industrialPriceAtValuationDate, type computeCashFlowDiagnostics } from "./helpers";
 
 export const VALUATION_MODELS_STAGE_VERSION = "2026-10-valuation-models-v1" as const;
 
@@ -79,12 +79,38 @@ export function runValuationModels(input: ValuationModelsInput) {
   });
   const baseCard = scenarios.find((card) => card.key === "base") ?? null;
 
+  // The reverse DCF solves the anchor's owner earnings, book and NOA for the
+  // price, so the price is first brought back to the anchor's date, the
+  // inverse of how the cards carry their values forward. A card adds a carved
+  // arm's stake at the anchor and carries the total, so the total price is
+  // discounted and the anchor-date stake taken off after (industrialMarketPrice
+  // took it off today's price, which discounted the stake too). Its kw is the
+  // one the base card's valuation settled on, as the cash DCF and SOTP use
+  // (S-9.4C).
+  const carvedStakePerShare = industrialMarketPrice != null && priceOnValuationShares != null
+    ? priceOnValuationShares - industrialMarketPrice
+    : 0;
+  const keForCarry = baseCard?.assumptions.ke ?? keBase;
+  const dividendsForCarry = baseCard?.dividendsPerShare ?? [];
   const reverseDcf = buildReverseDcfExpectation({
-    marketPrice: industrialMarketPrice,
+    marketPrice: industrialPriceAtValuationDate({
+      price: priceOnValuationShares,
+      nonOperatingPerShare: carvedStakePerShare,
+      ke: keForCarry,
+      years: yearsToPriceDate,
+      dividendsPerShare: dividendsForCarry,
+    }),
+    priceDate: {
+      price: priceOnValuationShares,
+      years: yearsToPriceDate,
+      dividendsPerShare: dividendsForCarry,
+      nonOperatingPerShare: carvedStakePerShare,
+    },
     diagnostics,
     baseCard,
-    keBase,
-    kwBase,
+    // The ke the base card valued at (and the price is carried at), as kw is.
+    keBase: keForCarry,
+    kwBase: baseCard?.assumptions.kw ?? kwBase,
     cse0: latest.bs.CSE,
     noaT: latest.bs.NOA,
     shares,

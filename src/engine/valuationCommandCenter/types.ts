@@ -120,6 +120,12 @@ export interface ReverseDcfDiagnostics {
   narrativeSpace: NarrativeBandEntry[];
   spreadVsNormalizedGrowth: number | null;
   marketExpectationLabel: string;
+  /**
+   * Set when no growth in the searched range reaches the price (implied growth
+   * is then null): "above" the value at the highest growth, "below" the value
+   * at the steepest decline.
+   */
+  impliedGrowthOutsideSearch?: "above" | "below" | null | undefined;
 }
 
 export interface ValuationOpportunityAssessment {
