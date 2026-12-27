@@ -16,8 +16,9 @@ function interpretation(args: {
   comparisonAnchor: number | null;
 }): MarketImpliedExpectationRow["interpretation"] {
   const { value, cap, saturated, comparisonAnchor } = args;
-  if (value == null) return "unavailable";
+  // A price above every growth path searched has no value but is saturated.
   if (saturated) return "model_saturated";
+  if (value == null) return "unavailable";
   if (cap != null && value >= cap * 0.85) return "priced_for_perfection";
   if (comparisonAnchor != null && value > comparisonAnchor * 1.5) return "optimistic";
   return "reasonable";
@@ -65,6 +66,9 @@ export function buildMarketImpliedExpectationLedger(args: {
         value: reverseDcf.impliedOwnerEarningsGrowth,
         cap: IMPLIED_GROWTH_CAP,
         comparisonAnchor: reverseDcf.normalizedGrowthAnchor,
+        // Above the searched range there is no solved value, but the price is
+        // beyond the cap all the same.
+        saturated: reverseDcf.impliedGrowthOutsideSearch === "above" ? true : undefined,
       }),
       row({
         key: "implied_terminal_roic",
