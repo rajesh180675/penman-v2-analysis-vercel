@@ -74,7 +74,18 @@ export function evaluateAnalyticalDepth(
   {
     const rd = commandCenter.reverseDcf;
     const impliedGrowth = rd?.impliedOwnerEarningsGrowth ?? null;
-    if (impliedGrowth == null) {
+    if (impliedGrowth == null && rd?.impliedGrowthOutsideSearch != null) {
+      // The solve ran and no growth in its range reaches the price. It used to
+      // return the bound, so this read as 45% growth (watch) or a 25% decline
+      // ("within plausible band").
+      checks.push({
+        key: "reverse-dcf",
+        label: "Reverse DCF",
+        present: true,
+        status: "watch",
+        detail: rd.expectationLabel,
+      });
+    } else if (impliedGrowth == null) {
       checks.push({
         key: "reverse-dcf",
         label: "Reverse DCF",

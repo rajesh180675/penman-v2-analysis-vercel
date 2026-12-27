@@ -25,7 +25,7 @@ import type { ResolvedShareBasis } from "../shareCountTools";
 import type { EngineConfig, RecastPeriod } from "../types";
 import type { resolveValuationSectorTemplate } from "../valuationSectorTemplates";
 import { buildClassAModels, buildScenarioCards, buildSotpAssessment } from "./builders";
-import { buildReverseDcfExpectation, type computeCashFlowDiagnostics } from "./helpers";
+import { buildReverseDcfExpectation, discountPriceToValuationDate, type computeCashFlowDiagnostics } from "./helpers";
 
 export const VALUATION_MODELS_STAGE_VERSION = "2026-10-valuation-models-v1" as const;
 
@@ -79,12 +79,21 @@ export function runValuationModels(input: ValuationModelsInput) {
   });
   const baseCard = scenarios.find((card) => card.key === "base") ?? null;
 
+  // The reverse DCF solves the anchor's owner earnings, book and NOA for the
+  // price, so the price is first brought back to the anchor's date, the
+  // inverse of how the cards carry their values forward. Its kw is the one the
+  // base card's valuation settled on, as the cash DCF and SOTP use (S-9.4C).
   const reverseDcf = buildReverseDcfExpectation({
-    marketPrice: industrialMarketPrice,
+    marketPrice: discountPriceToValuationDate(
+      industrialMarketPrice,
+      baseCard?.assumptions.ke ?? keBase,
+      yearsToPriceDate,
+      baseCard?.dividendsPerShare ?? [],
+    ),
     diagnostics,
     baseCard,
     keBase,
-    kwBase,
+    kwBase: baseCard?.assumptions.kw ?? kwBase,
     cse0: latest.bs.CSE,
     noaT: latest.bs.NOA,
     shares,

@@ -5,6 +5,9 @@ import {
   solveImpliedKeFromOwnerEarnings,
   solveImpliedTerminalRoicFromValue,
   solveImpliedGrowthForTarget,
+  impliedGrowthOutsideSearch,
+  IMPLIED_GROWTH_SEARCH_HIGH,
+  IMPLIED_GROWTH_SEARCH_LOW,
 } from "../solvers";
 
 /**
@@ -182,5 +185,34 @@ describe("solveImpliedGrowthForTarget (round-trip via makeFadeArray + DCF)", () 
         growthFadeAlpha: 0.6,
       })
     ).toBeNull();
+  });
+});
+
+describe("implied growth outside the searched range", () => {
+  const base = { ownerEarningsPerShare: 80, ke: 0.12, terminalGrowth: 0.02, normalizedGrowth: 0.05, horizon: 5, growthFadeAlpha: 0.7 };
+  const valueAt = (g: number) => computeOwnerEarningsDcf(80, makeFadeArray(g, 0.7, 0.05, 5), 0.12, 0.02) as number;
+
+  it("is null above the value at the highest growth searched, not the bound", () => {
+    // The bisection used to return ~45%, read as "the market implies 45%".
+    const targetPrice = valueAt(IMPLIED_GROWTH_SEARCH_HIGH) * 1.2;
+    expect(solveImpliedGrowthForTarget({ ...base, targetPrice })).toBeNull();
+    expect(impliedGrowthOutsideSearch({ ...base, targetPrice })).toBe("above");
+  });
+
+  it("is null below the value at the steepest decline searched", () => {
+    const targetPrice = valueAt(IMPLIED_GROWTH_SEARCH_LOW) * 0.8;
+    expect(solveImpliedGrowthForTarget({ ...base, targetPrice })).toBeNull();
+    expect(impliedGrowthOutsideSearch({ ...base, targetPrice })).toBe("below");
+  });
+
+  it("is not outside the search when a growth in range reaches the price", () => {
+    const targetPrice = valueAt(0.1);
+    expect(impliedGrowthOutsideSearch({ ...base, targetPrice })).toBeNull();
+    expect(solveImpliedGrowthForTarget({ ...base, targetPrice }) as number).toBeCloseTo(0.1, 4);
+  });
+
+  it("does not solve negative owner earnings (it used to return 45% for every price)", () => {
+    expect(solveImpliedGrowthForTarget({ ...base, ownerEarningsPerShare: -10, targetPrice: 100 })).toBeNull();
+    expect(impliedGrowthOutsideSearch({ ...base, ownerEarningsPerShare: -10, targetPrice: 100 })).toBeNull();
   });
 });

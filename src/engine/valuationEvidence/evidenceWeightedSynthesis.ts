@@ -456,6 +456,7 @@ export function buildEvidenceWeightedSynthesis(args: {
       requiredRnoa: args.reverseDcf?.impliedTerminalROIC ?? null,
       saturated: Boolean(
         (args.reverseDcf?.impliedOwnerEarningsGrowth ?? 0) >= 0.4
+        || args.reverseDcf?.impliedGrowthOutsideSearch === "above"
         || (args.reverseDcf?.impliedTerminalROIC ?? 0) >= 0.8,
       ),
     },

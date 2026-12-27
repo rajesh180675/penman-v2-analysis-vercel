@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { ValuationResult } from "../../types";
 import type { ValuationScenarioCard } from "../types";
-import { annualizedReturn, carryValueToPriceDate, expectedReturnToValue, forecastDividendsPerShare, primaryValuationPerShare, resolveShareCountChange, scenarioOrderingPenalty, valueOnPriceBasis, yearsBetween } from "../helpers";
+import { annualizedReturn, carryValueToPriceDate, discountPriceToValuationDate, expectedReturnToValue, forecastDividendsPerShare, primaryValuationPerShare, resolveShareCountChange, scenarioOrderingPenalty, valueOnPriceBasis, yearsBetween } from "../helpers";
 import type { ForecastPeriod } from "../../types";
 
 function valuationWithAccrualValues(re: number | null, reoi: number | null): ValuationResult {
@@ -135,5 +135,22 @@ describe("setting a value on the price's basis", () => {
   it("leaves a value unpriced as it is, and a missing value missing", () => {
     expect(valueOnPriceBasis(cc(null, 1.5, 2), 100)).toBe(100);
     expect(valueOnPriceBasis(cc(500, 1.5, 2), null)).toBeNull();
+  });
+});
+
+describe("discountPriceToValuationDate", () => {
+  it("is the inverse of carrying a value to the price date, dividends included", () => {
+    const dividends = [12, 14];
+    const valueAtAnchor = 1000;
+    const priceDate = carryValueToPriceDate(valueAtAnchor, 0.11, 1.75, dividends)!;
+    expect(discountPriceToValuationDate(priceDate, 0.11, 1.75, dividends)).toBeCloseTo(valueAtAnchor, 9);
+  });
+
+  it("leaves a price dated at the anchor unchanged", () => {
+    expect(discountPriceToValuationDate(500, 0.11, 0, [10])).toBe(500);
+  });
+
+  it("brings an 18-month-later price back by (1.11)^1.5 when nothing is paid", () => {
+    expect(discountPriceToValuationDate(1000, 0.11, 1.5, [])).toBeCloseTo(1000 / Math.pow(1.11, 1.5), 9);
   });
 });
