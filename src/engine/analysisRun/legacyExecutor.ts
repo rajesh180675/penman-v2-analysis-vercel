@@ -1941,18 +1941,20 @@ export function createLegacyAnalysisRunExecutor(
       }
       envelope = enrichTrust(state, envelope);
       checkValuationGate(state, envelope);
-      envelope = applyTerminalOutcomeToEnvelope(envelope, state.terminal);
 
       const stageArtifacts = await recordStageArtifacts(state);
       const composed = composeModelResults(state, stageArtifacts.assumptionArtifact, stageArtifacts.forecastArtifacts, envelope);
       const { modelResults } = composed;
-      envelope = applyTerminalOutcomeToEnvelope(composed.envelope, state.terminal);
       const modelArtifacts = await recordModelArtifacts(state, modelResults);
       const { transformationDag, transformationDagArtifact } = await recordTransformationDag(
         state,
         modelResults,
         modelArtifacts.synthesisArtifact != null,
       );
+      // Stamped once, after the last step that can end the run: the DAG can
+      // fail the run after composition, and a second stamp would count the
+      // same terminal outcome twice in the blocking count.
+      envelope = applyTerminalOutcomeToEnvelope(composed.envelope, state.terminal);
 
       const diagnosticArtifacts = await Promise.all(diagnostics.map((diagnostic) => createAnalysisContentArtifact({
         kind: "diagnostic" as const,

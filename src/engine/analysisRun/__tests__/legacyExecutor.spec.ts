@@ -10,7 +10,7 @@ import type { ValuationReadiness } from "../../valuationPolicy";
 import { resolveCostOfCapitalFromConfig } from "../../costOfCapital";
 import type { AssumptionCandidate, AssumptionResolutionOutput } from "../../analysisCase";
 import { evaluateRealOptionsCompositionApproval } from "../../advancedModelGovernance";
-import { buildTextCanonicalFactBundle } from "../../facts";
+import { buildTextCanonicalFactBundle, TransformationRecorder } from "../../facts";
 import {
   createLegacyAnalysisRunExecutor,
   type LegacyAnalysisRunExecutorDependencies,
@@ -638,6 +638,73 @@ describe("legacy-backed AnalysisRun executor", () => {
     expect(result.materialization.transformationDag?.nodes.length).toBeGreaterThan(0);
     expect(result.materialization.modelResults.filter((model) => model.status === "computed").every((model) => model.transformationRefs.length === 1)).toBe(true);
     expect(result.artifacts.some((artifact) => artifact.ref.kind === "evidence" && artifact.ref.schemaVersion === "transformation-dag-v1")).toBe(true);
+  });
+
+  it("a transformation DAG that does not finalize fails the run, and its envelope says so", async () => {
+    // The DAG is the run's last terminal step. Its failure was recorded after
+    // the envelope had been stamped, so a failed run carried the green
+    // confidence and achieved rungs of the run before it failed.
+    const finalize = vi.spyOn(TransformationRecorder.prototype, "finalize").mockResolvedValueOnce({
+      ok: false,
+      errors: [{ code: "CYCLE", nodeId: "node-1", message: "synthetic cycle" }],
+    });
+    try {
+      const sourceId = `sha256:${"b".repeat(64)}` as const;
+      const result = await createLegacyAnalysisRunExecutor(dependencies())({
+        ...input(),
+        canonicalFacts: {
+          sourceArtifacts: [{
+            artifactId: sourceId,
+            fileName: "fixture.json",
+            mediaType: "application/json",
+            byteLength: 100,
+            sourceMode: "json",
+            acquiredAt: "2026-07-10T00:00:00.000Z",
+            filingAsOf: "2026-03-31",
+            issuerId: "issuer-1",
+            scope: "consolidated",
+            parserVersion: "fixture-v1",
+            contentClass: "financial-statements",
+          }],
+          periodSources: {
+            "2025-03-31": { kind: "reported", artifactId: sourceId, filingVersion: "original", scope: "consolidated", accountingStandard: "ind-as", durationStart: "2024-04-01" },
+            "2026-03-31": { kind: "reported", artifactId: sourceId, filingVersion: "original", scope: "consolidated", accountingStandard: "ind-as", durationStart: "2025-04-01" },
+          },
+          conceptMappings: [{
+            rawLabel: "revenue",
+            conceptId: "revenue",
+            statement: "IS",
+            periodKind: "duration",
+            normalizedUnit: "INR_CRORE",
+            storedScale: "crore",
+            currency: "INR",
+          }],
+        },
+      });
+
+      expect(finalize).toHaveBeenCalledTimes(1);
+      expect(result.status).toBe("failed");
+      if (result.status !== "failed") throw new Error("Expected failed result");
+      expect(result.errorCode).toBe("TRANSFORMATION_DAG_FAILED");
+      const envelope = result.run!.trustEnvelope;
+      expect(envelope.confidence.status).toBe("blocked");
+      expect(envelope.confidence.tone).toBe("red");
+      expect(envelope.confidence.headline).toContain("release-trust");
+      expect(envelope.rigor.achievedLevels).not.toContain("production-ready");
+      expect(envelope.rigor.checkpoints.find((checkpoint) => checkpoint.level === "production-ready")?.detail)
+        .toContain("TRANSFORMATION_DAG_FAILED");
+      expect(result.run!.gateResults.find((gate) => gate.gateId === "legacy-rigor-production-ready")?.status).toBe("failed");
+    } finally {
+      finalize.mockRestore();
+    }
+  });
+
+  it("counts a terminal outcome once in the envelope's blocking count", async () => {
+    // The stamp ran twice on every terminal run (after the valuation gate and
+    // again after composition), so the window gate's one blocker read as two.
+    const result = await createLegacyAnalysisRunExecutor(dependencies({ windowBlocked: true }))(input());
+    expect(result.status).toBe("blocked");
+    expect(result.run!.trustEnvelope.confidence.blockingCount).toBe(1);
   });
 
   it("feeds the pipeline its periods from the recast-line facts, and the gate and audit the parse", async () => {
