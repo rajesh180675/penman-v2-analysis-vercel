@@ -75,6 +75,11 @@ export interface CapitalineParseDebug {
   metrics: {
     totalCompositeKeys: number;
     totalBaseKeys: number;
+    /**
+     * Lines two files of the same standard both carry for a period, with
+     * different values. The first file in name order keeps the line.
+     */
+    samePrecedenceConflicts?: number | undefined;
     baseKeyCollisions: Array<{
       metric: string;
       statements: CapitalineStatement[];
