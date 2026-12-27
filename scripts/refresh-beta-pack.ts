@@ -4,6 +4,10 @@
  * Usage:
  *   npx tsx scripts/refresh-beta-pack.ts            # writes the pack
  *   npx tsx scripts/refresh-beta-pack.ts --dry-run  # prints the table, writes nothing
+ *   npx tsx scripts/refresh-beta-pack.ts --allow-partial  # writes even if some series could not be fetched
+ *
+ * A run in which no constituent regressed, or any series could not be fetched,
+ * exits non-zero and leaves the pinned pack as it is (lib/betaPackWrite.ts).
  *
  * Why a script rather than a runtime fetch: the pack is an input to valuation,
  * and an input fetched at run time is not pinned — two runs of the same company
@@ -27,6 +31,7 @@
 import * as fs from "fs";
 import * as path from "path";
 import { fileURLToPath } from "url";
+import { betaPackWriteDecision } from "./lib/betaPackWrite";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, "..");
@@ -155,6 +160,7 @@ function round(value: number, places: number): number {
 
 async function main(): Promise<void> {
   const dryRun = process.argv.includes("--dry-run");
+  const allowPartial = process.argv.includes("--allow-partial");
   const registry: RegistryEntry[] = JSON.parse(fs.readFileSync(REGISTRY_PATH, "utf-8"));
 
   const benchmark = await fetchSeries(BENCHMARK_SYMBOL);
@@ -171,6 +177,7 @@ async function main(): Promise<void> {
 
   const rows: Array<{ ticker: string; regression: Regression }> = [];
   const skipped: string[] = [];
+  let fetchFailures = 0;
   for (const entry of registry) {
     const symbol = `${entry.ticker}.NS`;
     try {
@@ -185,6 +192,7 @@ async function main(): Promise<void> {
         `${entry.ticker.padEnd(12)} beta ${regression.beta.toFixed(4)}  se ${regression.standardError.toFixed(4)}  r2 ${regression.rSquared.toFixed(3)}  n ${regression.observations}`,
       );
     } catch (error) {
+      fetchFailures += 1;
       skipped.push(`${entry.ticker}: ${error instanceof Error ? error.message : String(error)}`);
     }
   }
@@ -242,6 +250,8 @@ ${body}
 };
 `;
 
+  const decision = betaPackWriteDecision({ regressed: rows.length, fetchFailures, allowPartial });
+  if (!decision.write) throw new Error(decision.reason ?? "The pinned pack was not written.");
   if (dryRun) {
     console.log(`\n--dry-run: would write ${rows.length} constituent(s) to ${path.relative(ROOT, OUT_PATH)}`);
     return;
