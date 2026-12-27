@@ -226,6 +226,8 @@ export interface FiledYearToDate {
   readonly exciseDuty?: number | null | undefined;
   /** As a filed year's, its tax rate judged against the three fiscal years before it. */
   readonly coreOperatingIncome?: number | null | undefined;
+  /** Profit from discontinued operations in the months filed, after tax. */
+  readonly discontinuedOperations?: number | null | undefined;
 }
 
 /** Each year to date as first filed, its core income on the filed years before it. */
@@ -244,6 +246,7 @@ export function firstFiledYearsToDate(
       ...years.filter((y) => y.fiscalYearEnd < r.fiscalYearEnd).map((y) => coreIncomeLines(y.headline)),
       coreIncomeLines(r.headline),
     ]).at(-1) ?? null,
+    discontinuedOperations: r.headline.profitFromDiscontinuedOperations ?? null,
   }));
 }
 
@@ -359,11 +362,23 @@ export function scoreSnapshotAgainstFilings(
   };
   const cutoff = filed(snapshot.cutoffPeriod);
   if (!cutoff) return { scores: [], skipped: `no filing for the cutoff year ${snapshot.cutoffPeriod}`, businessChange: null };
-  const change = filings
-    .filter((f) => f.fiscalYearEnd > snapshot.cutoffPeriod && f.revenue != null && f.revenue > 0
-      && Math.abs(f.discontinuedOperations ?? 0) >= MATERIAL_DISCONTINUED_SHARE * f.revenue)
-    .sort((a, b) => a.fiscalYearEnd.localeCompare(b.fiscalYearEnd))[0];
-  const businessChange = change ? { fiscalYearEnd: change.fiscalYearEnd, discontinuedOperations: change.discontinuedOperations! } : null;
+  // A year to date counts as its full year would: a business sold or demerged
+  // in the year in progress is filed first in a quarter's results, and the
+  // year used to be scored provisionally on months that include the disposal
+  // until the annual filing arrived (Hindustan Unilever's nine months to
+  // December 2025: ₹4,415 Cr of discontinued operations).
+  const material = (f: { readonly revenue: number | null; readonly discontinuedOperations?: number | null | undefined }) =>
+    f.revenue != null && f.revenue > 0 && Math.abs(f.discontinuedOperations ?? 0) >= MATERIAL_DISCONTINUED_SHARE * f.revenue;
+  const changes: BusinessChange[] = [
+    ...filings
+      .filter((f) => f.fiscalYearEnd > snapshot.cutoffPeriod && material(f))
+      .map((f) => ({ fiscalYearEnd: f.fiscalYearEnd, discontinuedOperations: f.discontinuedOperations! })),
+    ...yearsToDate
+      .filter((y) => y.fiscalYearEnd > snapshot.cutoffPeriod && material(y) && !filed(y.fiscalYearEnd))
+      .map((y) => ({ fiscalYearEnd: y.fiscalYearEnd, discontinuedOperations: y.discontinuedOperations!, yearToDate: { through: y.periodEnd, months: y.months } })),
+  ];
+  const businessChange = changes.sort((a, b) =>
+    a.fiscalYearEnd.localeCompare(b.fiscalYearEnd) || (a.yearToDate?.through ?? "").localeCompare(b.yearToDate?.through ?? ""))[0] ?? null;
   const anchor = snapshot.anchor;
   const anchorMargin = anchor && anchor.sales > 0 ? anchor.operatingIncome / anchor.sales : null;
   const cutoffMargin = filedMargin(cutoff);
@@ -442,10 +457,15 @@ export interface BusinessChange {
   readonly fiscalYearEnd: string;
   /** Profit from discontinued operations, after tax (₹ crore). */
   readonly discontinuedOperations: number;
+  /** Set when it was first filed in a year to date, before the year's annual filing. */
+  readonly yearToDate?: { readonly through: string; readonly months: number } | undefined;
 }
 
 /** Why a business change ends the comparison, as the record says it. */
 export function businessChangeNote(change: BusinessChange): string {
   const amount = `${change.discontinuedOperations < 0 ? "−" : ""}₹${Math.abs(change.discontinuedOperations).toLocaleString("en-IN", { maximumFractionDigits: 0 })} Cr`;
+  if (change.yearToDate) {
+    return `the ${change.yearToDate.months}-month filing to ${change.yearToDate.through} reports ${amount} of discontinued operations, a business sold or demerged since, so the year to ${change.fiscalYearEnd} and later years describe another business`;
+  }
   return `the ${change.fiscalYearEnd} filing reports ${amount} of discontinued operations, a business sold or demerged since, so it and later years describe another business`;
 }
