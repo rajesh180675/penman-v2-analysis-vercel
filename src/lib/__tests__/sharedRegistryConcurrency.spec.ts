@@ -73,4 +73,61 @@ describe("shared comparison registry optimistic concurrency", () => {
     expect(Object.keys(server.state.companies).sort()).toEqual(["HDFC", "TCS"]);
     expect(server.state.version).toBe(2);
   });
+  it("reads before its first write when the hydrate read failed, and merges", async () => {
+    // The hydrate GET failed, so no version is known. A write without one is
+    // an unconditional replace on the server, and the shared registry used to
+    // become this tab's companies only.
+    const server = fakeRegistryServer({ HDFC: company("HDFC") });
+    vi.stubGlobal("fetch", server.fetchMock);
+
+    const result = await syncSharedComparisonRegistryWithStatus({ companies: { TCS: company("TCS") } });
+
+    expect(result.ok).toBe(true);
+    expect(Object.keys(server.state.companies).sort()).toEqual(["HDFC", "TCS"]);
+    const posts = server.fetchMock.mock.calls.filter(([, init]) => init?.method === "POST");
+    expect(posts.map(([, init]) => JSON.parse(init!.body!).expectedVersion)).toEqual([0]);
+  });
+
+  it("returns the merge it wrote, so the caller can hold what the next write will send", async () => {
+    // Without it the caller keeps TCS alone; its next write, now at a current
+    // version, succeeds without a conflict and drops HDFC.
+    const server = fakeRegistryServer({ HDFC: company("HDFC") });
+    vi.stubGlobal("fetch", server.fetchMock);
+
+    const recovered = await syncSharedComparisonRegistryWithStatus({ companies: { TCS: company("TCS") } });
+    expect(Object.keys(recovered.writtenRegistry?.companies ?? {}).sort()).toEqual(["HDFC", "TCS"]);
+
+    const local = { companies: { ...recovered.writtenRegistry!.companies, INFY: company("INFY") } };
+    const next = await syncSharedComparisonRegistryWithStatus(local);
+    expect(next.ok).toBe(true);
+    expect(next.writtenRegistry).toBeUndefined();
+    expect(Object.keys(server.state.companies).sort()).toEqual(["HDFC", "INFY", "TCS"]);
+  });
+
+  it("returns the merge after a conflict retry too, and nothing for a plain write", async () => {
+    const server = fakeRegistryServer();
+    vi.stubGlobal("fetch", server.fetchMock);
+    await fetchSharedComparisonRegistryWithStatus();
+    const plain = await syncSharedComparisonRegistryWithStatus({ companies: { TCS: company("TCS") } });
+    expect(plain.writtenRegistry).toBeUndefined();
+
+    server.state.version += 1;
+    server.state.companies = { ...server.state.companies, HDFC: company("HDFC") };
+    const retried = await syncSharedComparisonRegistryWithStatus({ companies: { TCS: company("TCS") } });
+    expect(Object.keys(retried.writtenRegistry?.companies ?? {}).sort()).toEqual(["HDFC", "TCS"]);
+  });
+
+  it("does not write at all when the shared registry still cannot be read", async () => {
+    const fetchMock = vi.fn(async (_path: string, init?: { method?: string }) => (
+      init?.method === "POST"
+        ? { ok: true, status: 200, json: async () => ({ ok: true, version: 1 }) }
+        : { ok: false, status: 503, json: async () => ({ error: "unavailable" }) }
+    ));
+    vi.stubGlobal("fetch", fetchMock);
+
+    const result = await syncSharedComparisonRegistryWithStatus({ companies: { TCS: company("TCS") } });
+
+    expect(result.ok).toBe(false);
+    expect(fetchMock.mock.calls.some(([, init]) => init?.method === "POST")).toBe(false);
+  });
 });
