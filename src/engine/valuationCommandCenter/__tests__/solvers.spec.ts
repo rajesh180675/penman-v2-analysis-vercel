@@ -216,3 +216,22 @@ describe("implied growth outside the searched range", () => {
     expect(impliedGrowthOutsideSearch({ ...base, ownerEarningsPerShare: -10, targetPrice: 100 })).toBeNull();
   });
 });
+
+describe("solveImpliedKeFromOwnerEarnings against a later price", () => {
+  it("carries each candidate value at that candidate's ke, recovering the true ke", () => {
+    // Codex (P2): owner earnings 80, five years at 5%, 2% terminal, true ke 20%:
+    // anchor value 505.29, priced two years later at 727.62 with no dividends.
+    // Discounted once at a 10% base ke, the solve reported 17.19%.
+    const growthPath = [0.05, 0.05, 0.05, 0.05, 0.05];
+    const anchorValue = computeOwnerEarningsDcf(80, growthPath, 0.2, 0.02)!;
+    const price = anchorValue * 1.2 ** 2;
+    const solved = solveImpliedKeFromOwnerEarnings({
+      targetPrice: price,
+      ownerEarningsPerShare: 80,
+      growthPath,
+      terminalGrowth: 0.02,
+      toTarget: (value, ke) => value * (1 + ke) ** 2,
+    });
+    expect(solved as number).toBeCloseTo(0.2, 6);
+  });
+});

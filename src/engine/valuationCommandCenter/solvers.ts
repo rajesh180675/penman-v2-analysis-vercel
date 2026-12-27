@@ -42,18 +42,29 @@ export function solveImpliedKeFromOwnerEarnings(params: {
   terminalGrowth: number;
   low?: number | undefined;
   high?: number | undefined;
+  /**
+   * Brings a candidate value to the target price's terms at that candidate ke
+   * (a value at the valuation date carried to a later price date). A price
+   * discounted once at the base ke is the wrong target for any other ke, so
+   * the conversion happens inside the solve.
+   */
+  toTarget?: ((value: number, ke: number) => number | null) | undefined;
 }) {
-  const { targetPrice, ownerEarningsPerShare, growthPath, terminalGrowth } = params;
+  const { targetPrice, ownerEarningsPerShare, growthPath, terminalGrowth, toTarget } = params;
   if (targetPrice == null || targetPrice <= 0 || ownerEarningsPerShare == null || ownerEarningsPerShare <= 0) return null;
+  const valueAt = (ke: number) => {
+    const value = computeOwnerEarningsDcf(ownerEarningsPerShare, growthPath, ke, terminalGrowth);
+    return value == null || !toTarget ? value : toTarget(value, ke);
+  };
   let low = params.low ?? Math.max(terminalGrowth + 0.01, 0.04);
   let high = params.high ?? 0.40;
-  const lowValue = computeOwnerEarningsDcf(ownerEarningsPerShare, growthPath, low, terminalGrowth);
-  const highValue = computeOwnerEarningsDcf(ownerEarningsPerShare, growthPath, high, terminalGrowth);
+  const lowValue = valueAt(low);
+  const highValue = valueAt(high);
   if (lowValue == null || highValue == null) return null;
   if (lowValue < targetPrice || highValue > targetPrice) return null;
   for (let i = 0; i < 60; i += 1) {
     const mid = (low + high) / 2;
-    const value = computeOwnerEarningsDcf(ownerEarningsPerShare, growthPath, mid, terminalGrowth);
+    const value = valueAt(mid);
     if (value == null) return null;
     if (value > targetPrice) low = mid;
     else high = mid;

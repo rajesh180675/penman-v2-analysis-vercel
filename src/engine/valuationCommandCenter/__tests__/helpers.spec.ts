@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { ValuationResult } from "../../types";
 import type { ValuationScenarioCard } from "../types";
-import { annualizedReturn, carryValueToPriceDate, discountPriceToValuationDate, expectedReturnToValue, forecastDividendsPerShare, primaryValuationPerShare, resolveShareCountChange, scenarioOrderingPenalty, valueOnPriceBasis, yearsBetween } from "../helpers";
+import { annualizedReturn, carryValueToPriceDate, discountPriceToValuationDate, industrialPriceAtValuationDate, expectedReturnToValue, forecastDividendsPerShare, primaryValuationPerShare, resolveShareCountChange, scenarioOrderingPenalty, valueOnPriceBasis, yearsBetween } from "../helpers";
 import type { ForecastPeriod } from "../../types";
 
 function valuationWithAccrualValues(re: number | null, reoi: number | null): ValuationResult {
@@ -152,5 +152,14 @@ describe("discountPriceToValuationDate", () => {
 
   it("brings an 18-month-later price back by (1.11)^1.5 when nothing is paid", () => {
     expect(discountPriceToValuationDate(1000, 0.11, 1.5, [])).toBeCloseTo(1000 / Math.pow(1.11, 1.5), 9);
+  });
+});
+
+describe("industrialPriceAtValuationDate", () => {
+  it("discounts the whole price, then takes off the anchor-date stake (the inverse of a card's carry)", () => {
+    // Codex (P2): 1,100 today, a 500 stake at the anchor, one year at 10%.
+    // Taking the stake off today's price first gave (1100 − 500) / 1.1 = 545.45.
+    expect(industrialPriceAtValuationDate({ price: 1100, nonOperatingPerShare: 500, ke: 0.1, years: 1, dividendsPerShare: [] }))
+      .toBeCloseTo(1100 / 1.1 - 500, 9);
   });
 });

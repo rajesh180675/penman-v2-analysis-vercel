@@ -136,6 +136,24 @@ export function discountPriceToValuationDate(
 }
 
 /**
+ * The industrial price at the valuation date: the whole price (on the
+ * valuation's share count) brought back to that date, less the anchor-date
+ * stake in assets outside the valued operations. A card adds that stake to its
+ * anchor value and carries the total, so this is its inverse; taking the stake
+ * off today's price first would discount the stake too.
+ */
+export function industrialPriceAtValuationDate(args: {
+  readonly price: number | null;
+  readonly nonOperatingPerShare: number;
+  readonly ke: number;
+  readonly years: number;
+  readonly dividendsPerShare: readonly number[];
+}): number | null {
+  const total = discountPriceToValuationDate(args.price, args.ke, args.years, args.dividendsPerShare);
+  return total != null ? total - args.nonOperatingPerShare : null;
+}
+
+/**
  * Today's share count over the count values are per share of: the quote's
  * count (absolute) against the anchor's (crore). The price is per share of
  * today's count, so a bonus or split since (Nestlé's 1:1 of 2025, 96.42 →
@@ -270,8 +288,21 @@ export function deriveBaseGrowthPath(card: ValuationScenarioCard | null, fallbac
 }
 
 export function buildReverseDcfExpectation(args: {
-  /** The price at the valuation date (discountPriceToValuationDate), the date of the fundamentals it is solved against. */
+  /** The industrial price at the valuation date (discountPriceToValuationDate), the date of the fundamentals it is solved against. */
   marketPrice: number | null;
+  /**
+   * The price as quoted, on the valuation's share count and including the
+   * assets outside the valued operations (a carved arm's stake). The implied
+   * ke is solved against it, carrying each candidate value forward at that
+   * candidate ke: a price discounted once at the base ke is the wrong target
+   * for any other.
+   */
+  priceDate?: {
+    readonly price: number | null;
+    readonly years: number;
+    readonly dividendsPerShare: readonly number[];
+    readonly nonOperatingPerShare: number;
+  } | undefined;
   diagnostics: DcfCashFlowDiagnostics;
   baseCard: ValuationScenarioCard | null;
   keBase: number;
@@ -303,11 +334,16 @@ export function buildReverseDcfExpectation(args: {
     kw: args.kwBase,
   });
 
+  const priceDate = args.priceDate;
+  const carryToPrice = priceDate != null && priceDate.years > 0 && priceDate.price != null;
   const impliedKE = solveImpliedKeFromOwnerEarnings({
-    targetPrice: args.marketPrice,
+    targetPrice: carryToPrice ? priceDate.price : args.marketPrice,
     ownerEarningsPerShare: args.diagnostics.ownerEarningsPerShare,
     growthPath: deriveBaseGrowthPath(args.baseCard, args.normalizedGrowth),
     terminalGrowth: args.terminalGrowth,
+    toTarget: carryToPrice
+      ? (value, ke) => carryValueToPriceDate(value + priceDate.nonOperatingPerShare, ke, priceDate.years, priceDate.dividendsPerShare)
+      : undefined,
   });
 
   const reverseDcfDescription = describeExpectations(impliedOwnerEarningsGrowth, args.normalizedGrowth, outsideSearch, args.diagnostics.ownerEarningsPerShare);
