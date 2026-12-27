@@ -40,7 +40,14 @@ export const LIBRARY: Route = { space: "library" };
 export function parseRoute(hash: string): Route {
   const raw = hash.replace(/^#/, "");
   const [path = "", query = ""] = raw.split("?", 2);
-  const parts = path.split("/").filter(Boolean).map(decodeURIComponent);
+  let parts: string[];
+  try {
+    parts = path.split("/").filter(Boolean).map(decodeURIComponent);
+  } catch {
+    // A malformed escape (a hand-edited "%" or a truncated "%E0%A4") throws
+    // URIError, and the hook parses on mount, so it blanked the app.
+    return LIBRARY;
+  }
   const params = new URLSearchParams(query);
 
   switch (parts[0]) {
