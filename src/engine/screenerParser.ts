@@ -13,10 +13,22 @@ function parseNumber(raw: string): number | null {
   return neg ? -n : n;
 }
 
+const MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
+
+/**
+ * A Screener column header ("Mar 2024", "Dec 2023", "Sep-2022") as the last day
+ * of its month. It used to keep only the year and date every column 31 March,
+ * so a December year-end (or a quarter) was dated three to nine months wrong.
+ * A label with a year and no month is read as the Indian fiscal year-end.
+ */
 function toIsoYear(label: string): string | null {
   const y = label.match(/(20\d{2}|19\d{2})/);
   if (!y) return null;
-  return `${y[1]}-03-31`;
+  const year = Number(y[1]);
+  const month = label.toLowerCase().match(/\b(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*/);
+  const monthIndex = month ? MONTHS.indexOf(month[1]!) : 2;
+  const lastDay = new Date(Date.UTC(year, monthIndex + 1, 0)).getUTCDate();
+  return `${year}-${String(monthIndex + 1).padStart(2, "0")}-${String(lastDay).padStart(2, "0")}`;
 }
 
 export function parseScreenerTabDelimited(input: string, opts: ParseOpts = {}): RawPeriodData[] {
