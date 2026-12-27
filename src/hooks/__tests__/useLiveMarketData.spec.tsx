@@ -66,3 +66,30 @@ describe("useLiveMarketData", () => {
     expect(snapshot?.sharesOutstanding).toBeNull();
   });
 });
+
+describe("useLiveMarketData on a company switch", () => {
+  it("does not show the previous company's price when the new quote fails", async () => {
+    // It used to keep the last snapshot: switched from Nestlé to a company
+    // whose quote failed, the new company was valued at ₹1,450, Nestlé's price.
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => {
+      if (url.includes("symbol=NESTLEIND")) return { ok: true, json: async () => ({ snapshot: { ...quote, sharesOutstanding: 1 } }) };
+      return { ok: false, status: 503, json: async () => ({}) };
+    }));
+    const seen: Array<number | null> = [];
+    function Probe({ symbol }: { symbol: string }) {
+      seen.push(useLiveMarketData({ provider: "nse", symbol }).snapshot?.price ?? null);
+      return null;
+    }
+    const container = document.createElement("div");
+    root = createRoot(container);
+    await act(async () => { root!.render(<Probe symbol="NESTLEIND" />); });
+    await act(async () => { await Promise.resolve(); });
+    expect(seen.at(-1)).toBe(1450);
+
+    seen.length = 0;
+    await act(async () => { root!.render(<Probe symbol="TCS" />); });
+    await act(async () => { await Promise.resolve(); });
+    expect(seen).not.toContain(1450);
+    expect(seen.at(-1)).toBeNull();
+  });
+});

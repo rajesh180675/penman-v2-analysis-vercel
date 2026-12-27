@@ -20,7 +20,11 @@ export function useLiveMarketData({
   fallbackRiskFreeRate,
   refreshSeconds,
 }: Params) {
-  const [snapshot, setSnapshot] = useState<LiveMarketDataSnapshot | null>(null);
+  // A quote belongs to the request it answered. Keyed by that request, a
+  // company switch hides the previous company's price in the same render, and
+  // it stays hidden if the new quote fails, instead of valuing the new company
+  // at the old one's price.
+  const [quote, setQuote] = useState<{ query: string; snapshot: LiveMarketDataSnapshot | null }>({ query: "", snapshot: null });
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -42,11 +46,11 @@ export function useLiveMarketData({
   const load = useCallback(async () => {
     const { provider, symbol, instrumentKey, fallbackPrice, fallbackRiskFreeRate, query } = latestRef.current;
     if (provider === "disabled") {
-      setSnapshot(null);
+      setQuote({ query, snapshot: null });
       return;
     }
     if (!symbol && !instrumentKey && fallbackPrice == null && fallbackRiskFreeRate == null) {
-      setSnapshot(null);
+      setQuote({ query, snapshot: null });
       return;
     }
     setLoading(true);
@@ -61,7 +65,7 @@ export function useLiveMarketData({
       // The price is per share of today's count; when the quote does not say
       // what that is, the latest annual filing does (as the next UI's run).
       const filed = quoted && quoted.sharesOutstanding == null && symbol ? await fetchFiledShareCount(symbol) : null;
-      setSnapshot(withFiledShareCount(quoted, filed));
+      setQuote({ query, snapshot: withFiledShareCount(quoted, filed) });
       trace("fetch", "marketData:success", {
         provider, symbol,
         price: payload.snapshot?.lastPrice ?? null,
@@ -92,7 +96,8 @@ export function useLiveMarketData({
   }, [load, refreshSeconds]);
 
   return {
-    snapshot,
+    // A late answer to an earlier request (the previous company) is not shown.
+    snapshot: quote.query === query ? quote.snapshot : null,
     loading,
     error,
     refresh: load,

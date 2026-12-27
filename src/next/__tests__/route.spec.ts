@@ -24,6 +24,11 @@ describe("next UI routes", () => {
     expect(formatRoute({ space: "record", company: null, tool: "report" })).toBe("#/record");
   });
 
+  it("falls back to the Library on a malformed escape instead of throwing", () => {
+    expect(parseRoute("#/case/%E0%A4/verdict")).toEqual({ space: "library" });
+    expect(parseRoute("#/case/100%")).toEqual({ space: "library" });
+  });
+
   it("encodes a ticker with reserved characters", () => {
     expect(formatRoute(caseRoute("M&M"))).toBe("#/case/M%26M/verdict");
   });
