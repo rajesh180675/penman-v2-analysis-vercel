@@ -32,12 +32,15 @@ function createContext(id: string, period: { instant?: string; endDate?: string 
   };
 }
 
-function createFact(tagName: string, contextRef: string, textContent: string): FakeElement {
+/** A monetary fact: in INR, so stated in rupees, unless another unit is given. */
+function createFact(tagName: string, contextRef: string, textContent: string, unitRef: string | null = "INR"): FakeElement {
   return {
     tagName,
     textContent,
     getAttribute(name: string) {
-      return name === "contextRef" ? contextRef : null;
+      if (name === "contextRef") return contextRef;
+      if (name === "unitRef") return unitRef;
+      return null;
     },
     getElementsByTagNameNS() {
       return [];
@@ -71,10 +74,10 @@ describe("parseXbrlXmlDetailed", () => {
   it("produces source-native diagnostics for clean mapped XBRL facts", () => {
     const contexts = [createContext("ctx-2025", { instant: "2025-03-31" })];
     const facts = [
-      createFact("in-gaap:Assets", "ctx-2025", "1000"),
-      createFact("in-gaap:Equity", "ctx-2025", "600"),
-      createFact("in-gaap:RevenueFromOperations", "ctx-2025", "900"),
-      createFact("in-gaap:NetCashFromOperatingActivities", "ctx-2025", "150"),
+      createFact("in-gaap:Assets", "ctx-2025", "10000000000"),
+      createFact("in-gaap:Equity", "ctx-2025", "6000000000"),
+      createFact("in-gaap:RevenueFromOperations", "ctx-2025", "9000000000"),
+      createFact("in-gaap:NetCashFromOperatingActivities", "ctx-2025", "1500000000"),
     ];
     const doc: FakeDocument = {
       querySelector() {
@@ -110,11 +113,11 @@ describe("parseXbrlXmlDetailed", () => {
       createContext("ctx-missing-period", {}),
     ];
     const facts = [
-      createFact("in-gaap:Assets", "ctx-2025", "1000"),
-      createFact("in-gaap:Assets", "ctx-2025", "980"),
+      createFact("in-gaap:Assets", "ctx-2025", "10000000000"),
+      createFact("in-gaap:Assets", "ctx-2025", "9800000000"),
       createFact("in-gaap:Equity", "ctx-2025", "oops"),
-      createFact("in-gaap:RevenueFromOperations", "ctx-2025", "900"),
-      createFact("in-gaap:NetCashFromOperatingActivities", "ctx-2025", "150"),
+      createFact("in-gaap:RevenueFromOperations", "ctx-2025", "9000000000"),
+      createFact("in-gaap:NetCashFromOperatingActivities", "ctx-2025", "1500000000"),
     ];
     const doc: FakeDocument = {
       querySelector() {
@@ -164,5 +167,59 @@ describe("parseXbrlXmlDetailed", () => {
     } as unknown as typeof DOMParser;
 
     expect(() => parseXbrlXmlDetailed("<broken", "XBRL")).toThrow("Invalid XBRL XML document.");
+  });
+});
+
+describe("parseXbrlXmlDetailed units", () => {
+  const originalDomParser = globalThis.DOMParser;
+  afterEach(() => {
+    if (originalDomParser) globalThis.DOMParser = originalDomParser;
+    else delete (globalThis as { DOMParser?: typeof DOMParser }).DOMParser;
+  });
+  const parse = (facts: FakeElement[]) => {
+    const contexts = [createContext("ctx-2025", { instant: "2025-03-31" })];
+    const doc: FakeDocument = {
+      querySelector: () => null,
+      getElementsByTagNameNS: (_ns: string, tagName: string) => (tagName === "context" ? contexts : []),
+      getElementsByTagName: () => facts,
+    };
+    globalThis.DOMParser = class { parseFromString() { return doc; } } as unknown as typeof DOMParser;
+    const result = parseXbrlXmlDetailed("<xbrl />", "XBRL");
+    return { result, units: result.diagnostics.checks.find((check) => check.id === "xbrl-units")! };
+  };
+
+  it("reads an INR fact in rupees as ₹ crore (it used to pass through 1e7 times too large)", () => {
+    const { result, units } = parse([
+      createFact("in-gaap:Assets", "ctx-2025", "43924174200000"),
+      createFact("in-gaap:Equity", "ctx-2025", "5381484300000"),
+      createFact("in-gaap:RevenueFromOperations", "ctx-2025", "3363670000000"),
+      createFact("in-gaap:ProfitLoss", "ctx-2025", "707922500000"),
+    ]);
+    expect(result.periods[0]!.raw_metric_values["Total Assets"]).toBeCloseTo(4392417.42, 2);
+    expect(units.passed).toBe(true);
+  });
+
+  it("does not read a fact in another currency, and says so", () => {
+    const { result, units } = parse([
+      createFact("in-gaap:Assets", "ctx-2025", "52000000000", "USD"),
+      createFact("in-gaap:Equity", "ctx-2025", "6000000000"),
+      createFact("in-gaap:RevenueFromOperations", "ctx-2025", "9000000000"),
+      createFact("in-gaap:ProfitLoss", "ctx-2025", "900000000"),
+    ]);
+    expect(result.periods[0]!.raw_metric_values["Total Assets"]).toBeUndefined();
+    expect(units.passed).toBe(false);
+    expect(result.diagnostics.errorCount).toBeGreaterThan(0);
+  });
+
+  it("reads a fact with no unit as filed, and warns", () => {
+    const { result, units } = parse([
+      createFact("in-gaap:Assets", "ctx-2025", "1000", null),
+      createFact("in-gaap:Equity", "ctx-2025", "6000000000"),
+      createFact("in-gaap:RevenueFromOperations", "ctx-2025", "9000000000"),
+      createFact("in-gaap:ProfitLoss", "ctx-2025", "900000000"),
+    ]);
+    expect(result.periods[0]!.raw_metric_values["Total Assets"]).toBe(1000);
+    expect(units.passed).toBe(false);
+    expect(result.diagnostics.warningCount).toBe(1);
   });
 });

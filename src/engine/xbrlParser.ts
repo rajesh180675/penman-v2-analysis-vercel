@@ -47,6 +47,16 @@ function localName(tag: string): string {
  * Best-effort iXBRL / XBRL parser for MCA filings.
  * Extracts instant contexts and mapped facts into RawPeriodData format.
  */
+/**
+ * An XBRL fact is stated in its unit's base whatever its `decimals` (which
+ * only says how it was rounded): a monetary fact in INR is in rupees. Every
+ * amount downstream is in ₹ crore, so a rupee fact is divided by 1e7, as the
+ * results-filing reader does (filings/xbrlInstance.ts). They used to pass
+ * through, and an uploaded balance sheet came in ten million times too large.
+ */
+const RUPEES_PER_CRORE = 1e7;
+const isRupeeMeasure = (measure: string) => /(^|:)INR$/i.test(measure.trim());
+
 export function parseXbrlXml(xmlText: string, companyId = "XBRL_CO"): RawPeriodData[] {
   return parseXbrlXmlDetailed(xmlText, companyId).periods;
 }
@@ -71,11 +81,22 @@ export function parseXbrlXmlDetailed(xmlText: string, companyId = "XBRL_CO"): {
     else if (id) unresolvedContexts += 1;
   }
 
+  // unit id → its measure (iso4217:INR); a unitRef with no declared unit is
+  // read as its own measure, which covers the common bare "INR" id.
+  const measureByUnit: Record<string, string> = {};
+  for (const unit of Array.from(doc.getElementsByTagNameNS("*", "unit"))) {
+    const id = unit.getAttribute("id") || "";
+    const measure = unit.getElementsByTagNameNS("*", "measure")[0]?.textContent?.trim() || "";
+    if (id && measure) measureByUnit[id] = measure;
+  }
+
   const rows: Record<string, RawPeriodData> = {};
   const all = Array.from(doc.getElementsByTagName("*") as unknown as Element[]);
   let mappedFactCount = 0;
   let numericParseErrors = 0;
   let duplicateFactConflicts = 0;
+  let unitlessFacts = 0;
+  let foreignUnitFacts = 0;
 
   for (const el of all) {
     const ctxRef = el.getAttribute("contextRef");
@@ -86,11 +107,22 @@ export function parseXbrlXmlDetailed(xmlText: string, companyId = "XBRL_CO"): {
     if (!mapped) continue;
 
     const raw = el.textContent?.replace(/,/g, "").trim() || "";
-    const value = Number(raw);
-    if (!Number.isFinite(value)) {
+    const filed = Number(raw);
+    if (!Number.isFinite(filed)) {
       numericParseErrors += 1;
       continue;
     }
+    const unitRef = el.getAttribute("unitRef");
+    const measure = unitRef ? measureByUnit[unitRef] ?? unitRef : null;
+    if (measure != null && !isRupeeMeasure(measure)) {
+      // Another currency, or a non-monetary unit on a monetary concept: no
+      // rate here converts it, so it is not read.
+      foreignUnitFacts += 1;
+      continue;
+    }
+    // No unit at all is not valid XBRL; read as filed, in crore, and flagged.
+    if (measure == null) unitlessFacts += 1;
+    const value = measure != null ? filed / RUPEES_PER_CRORE : filed;
 
     if (!rows[period]) {
       rows[period] = { company_id: companyId, period_end: period, raw_metric_values: {} };
@@ -108,8 +140,8 @@ export function parseXbrlXmlDetailed(xmlText: string, companyId = "XBRL_CO"): {
     periods,
     diagnostics: {
       sourceMode: "xbrl",
-      warningCount: [unresolvedContexts > 0, duplicateFactConflicts > 0].filter(Boolean).length,
-      errorCount: [contexts.length === 0, mappedFactCount === 0, numericParseErrors > 0].filter(Boolean).length,
+      warningCount: [unresolvedContexts > 0, duplicateFactConflicts > 0, unitlessFacts > 0].filter(Boolean).length,
+      errorCount: [contexts.length === 0, mappedFactCount === 0, numericParseErrors > 0, foreignUnitFacts > 0].filter(Boolean).length,
       checks: [
         {
           id: "xbrl-contexts-present",
@@ -140,6 +172,17 @@ export function parseXbrlXmlDetailed(xmlText: string, companyId = "XBRL_CO"): {
           detail: numericParseErrors === 0
             ? "Every mapped XBRL fact parsed as a finite number."
             : `${numericParseErrors} mapped XBRL facts could not be parsed as finite numbers.`,
+        },
+        {
+          id: "xbrl-units",
+          label: "Facts in rupees, read in ₹ crore",
+          passed: unitlessFacts === 0 && foreignUnitFacts === 0,
+          detail: unitlessFacts === 0 && foreignUnitFacts === 0
+            ? "Every mapped monetary fact is in INR and was converted from rupees to ₹ crore."
+            : [
+              foreignUnitFacts > 0 ? `${foreignUnitFacts} mapped fact(s) in a unit other than INR were not read.` : "",
+              unitlessFacts > 0 ? `${unitlessFacts} mapped fact(s) carry no unit and were read as filed, as ₹ crore.` : "",
+            ].filter(Boolean).join(" "),
         },
         {
           id: "xbrl-duplicate-conflicts",
