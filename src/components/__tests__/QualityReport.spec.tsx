@@ -191,7 +191,10 @@ describe("QualityReport", () => {
     const html = renderToStaticMarkup(<QualityReport data={data} traceability={traceability} />);
 
     expect(html).toContain("Quality Trust Gate");
-    expect(html).toContain("Economically plausible");
+    // The fixture carries no check that tests the statements (its one check is
+    // diagnostic), so the gate shows the first rung. It showed "Economically
+    // plausible" while a diagnostic check could confirm reconciliation on its own.
+    expect(html).toContain("Syntactically valid");
     expect(html).toContain("Quality Score Trends");
     expect(html).toContain("Earnings Quality — DD / REM Signals");
     expect(html).toContain("Related Party Transactions");

@@ -894,7 +894,26 @@ export function evaluateReconciliationResiduals(params: {
   // checks (true recast identities + hard tieouts) decide the verdict alone.
   const gatingChecks = checks.filter((check) => check.role !== "diagnostic");
   const diagnosticChecks = checks.filter((check) => check.role === "diagnostic");
-  const gatePool = gatingChecks.length > 0 ? gatingChecks : checks;
+  // The kw check gates (a kw charged without a structural one stamped fails
+  // the rung), but its passing is no evidence the statements reconcile: every
+  // pipeline period after the first stamps one, so it confirmed on its own a
+  // two-period run whose only lines were assets, equity, borrowings, sales and
+  // profit. Diagnostic checks do not gate by definition, and used to decide
+  // the verdict whenever no gating check ran. With nothing that tests the
+  // statements, the verdict is insufficient evidence unless a gate failed.
+  const evidentialChecks = gatingChecks.filter((check) => check.key !== "kw-consistency-bridge");
+  if (evidentialChecks.length === 0 && !gatingChecks.some((check) => check.status === "failed")) {
+    return {
+      status: "insufficient-evidence",
+      summary: `No residual check that tests the statements had its inputs${gatingChecks.length > 0 ? " (the kw provenance check ran and is not evidence of reconciliation)" : ""}${diagnosticChecks.length > 0 ? `; ${diagnosticChecks.length} diagnostic-only check(s) ran` : ""}.`,
+      warningCount: 0,
+      errorCount: 0,
+      maxResidualRatio: 0,
+      checks,
+      readiness: { hardTieoutReady: false, accountsMonitored: 0 },
+    };
+  }
+  const gatePool = gatingChecks;
   const warningCount = gatePool.filter((check) => check.status === "degraded").length;
   const errorCount = gatePool.filter((check) => check.status === "failed").length;
   const maxResidualRatio = gatePool.reduce((max, check) => Math.max(max, check.ratio), 0);
@@ -919,7 +938,6 @@ export function evaluateReconciliationResiduals(params: {
     "recast-equity-side-vs-raw",
     "external-equity-bridge",
     "share-capital-face-value",
-    "kw-consistency-bridge",
   ]);
 
   const hardTieoutChecks = checks.filter((check) => HARD_TIEOUT_KEYS.has(check.key));
