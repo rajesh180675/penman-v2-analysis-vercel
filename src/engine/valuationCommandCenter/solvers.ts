@@ -56,20 +56,47 @@ export function solveImpliedKeFromOwnerEarnings(params: {
     const value = computeOwnerEarningsDcf(ownerEarningsPerShare, growthPath, ke, terminalGrowth);
     return value == null || !toTarget ? value : toTarget(value, ke);
   };
-  let low = params.low ?? Math.max(terminalGrowth + 0.01, 0.04);
-  let high = params.high ?? 0.40;
-  const lowValue = valueAt(low);
-  const highValue = valueAt(high);
-  if (lowValue == null || highValue == null) return null;
-  if (lowValue < targetPrice || highValue > targetPrice) return null;
-  for (let i = 0; i < 60; i += 1) {
-    const mid = (low + high) / 2;
-    const value = valueAt(mid);
-    if (value == null) return null;
-    if (value > targetPrice) low = mid;
-    else high = mid;
+  const searchLow = params.low ?? Math.max(terminalGrowth + 0.01, 0.04);
+  const searchHigh = params.high ?? 0.40;
+  // Carried to a later price with a stake outside the operations, the value is
+  // not monotonic in ke: the operations' DCF falls as ke rises while the
+  // stake's carry grows, so the price can be crossed twice and the endpoints
+  // say nothing. Scan for the crossings and bisect the first: the lowest ke at
+  // which the value comes down to the price, the one the operations set (a
+  // second crossing is the stake's compounding catching up, not a return the
+  // market requires).
+  const STEPS = 144;
+  const step = (searchHigh - searchLow) / STEPS;
+  let previousKe = searchLow;
+  let previousGap = gapAt(previousKe);
+  if (previousGap == null) return null;
+  if (previousGap === 0) return previousKe;
+  for (let i = 1; i <= STEPS; i += 1) {
+    const ke = searchLow + step * i;
+    const gap = gapAt(ke);
+    if (gap == null) return null;
+    if (gap === 0) return ke;
+    if (Math.sign(gap) !== Math.sign(previousGap)) return bisect(previousKe, ke, previousGap);
+    previousKe = ke;
+    previousGap = gap;
   }
-  return (low + high) / 2;
+  return null;
+
+  function gapAt(ke: number): number | null {
+    const value = valueAt(ke);
+    return value == null ? null : value - targetPrice!;
+  }
+
+  function bisect(low: number, high: number, lowGap: number): number | null {
+    for (let i = 0; i < 60; i += 1) {
+      const mid = (low + high) / 2;
+      const gap = gapAt(mid);
+      if (gap == null) return null;
+      if (Math.sign(gap) === Math.sign(lowGap)) low = mid;
+      else high = mid;
+    }
+    return (low + high) / 2;
+  }
 }
 
 export function solveImpliedTerminalRoicFromValue(params: {

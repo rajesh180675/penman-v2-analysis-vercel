@@ -235,3 +235,26 @@ describe("solveImpliedKeFromOwnerEarnings against a later price", () => {
     expect(solved as number).toBeCloseTo(0.2, 6);
   });
 });
+
+describe("solveImpliedKeFromOwnerEarnings when the carried value is not monotonic in ke", () => {
+  it("finds the crossing the endpoints miss, taking the lowest", () => {
+    // Codex (P2): owner earnings 80, five years at 5%, 2% terminal, a 600 a
+    // share stake, two years of carry. At a true ke of 20% the price is
+    // 1,591.62, and the value at the 40% endpoint is 1,634.65, above it: the
+    // endpoint check returned null. The stake compounding past the operations
+    // crosses the price again at a higher ke; the first crossing is the answer.
+    const growthPath = [0.05, 0.05, 0.05, 0.05, 0.05];
+    const toTarget = (value: number, ke: number) => (value + 600) * (1 + ke) ** 2;
+    const price = toTarget(computeOwnerEarningsDcf(80, growthPath, 0.2, 0.02)!, 0.2);
+    expect(price).toBeCloseTo(1591.62, 1);
+    expect(toTarget(computeOwnerEarningsDcf(80, growthPath, 0.4, 0.02)!, 0.4)).toBeGreaterThan(price);
+    const solved = solveImpliedKeFromOwnerEarnings({ targetPrice: price, ownerEarningsPerShare: 80, growthPath, terminalGrowth: 0.02, toTarget });
+    expect(solved as number).toBeCloseTo(0.2, 6);
+  });
+
+  it("returns null when no ke in range reaches the price", () => {
+    const growthPath = [0.05, 0.05, 0.05, 0.05, 0.05];
+    expect(solveImpliedKeFromOwnerEarnings({ targetPrice: 1e9, ownerEarningsPerShare: 80, growthPath, terminalGrowth: 0.02 })).toBeNull();
+    expect(solveImpliedKeFromOwnerEarnings({ targetPrice: 1, ownerEarningsPerShare: 80, growthPath, terminalGrowth: 0.02 })).toBeNull();
+  });
+});
