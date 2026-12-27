@@ -82,18 +82,36 @@ function compareIsoTimestamps(left: string | null | undefined, right: string | n
   return leftValue > rightValue ? 1 : -1;
 }
 
+/**
+ * A record's data and its envelope are one run's output, so they are taken
+ * together. They used to be picked separately — the data by length, the
+ * envelope by `generatedAt` — so a corrected 8-period re-run over a stored
+ * 10-period one kept the stale 10 periods under the new run's envelope, which
+ * then certified a rigor level for data it never analysed.
+ *
+ * Both analysed: the newer run wins whole. One analysed: it wins unless the
+ * other carries strictly more data (a newer upload not yet run), so an envelope
+ * dropped on a schema mismatch does not erase the one stored beside it.
+ * Neither: the longer data wins.
+ */
 function mergeCompanyRecord(current: MultiCompanyRecord, incoming: MultiCompanyRecord): MultiCompanyRecord {
-  const preferredTraceability =
-    compareIsoTimestamps(incoming.traceability?.generatedAt, current.traceability?.generatedAt) >= 0
-      ? incoming.traceability ?? current.traceability ?? null
-      : current.traceability ?? incoming.traceability ?? null;
+  const analysed = (record: MultiCompanyRecord) => typeof record.traceability?.generatedAt === "string";
+  let run: MultiCompanyRecord;
+  if (analysed(incoming) && analysed(current)) {
+    run = compareIsoTimestamps(incoming.traceability!.generatedAt, current.traceability!.generatedAt) >= 0 ? incoming : current;
+  } else if (analysed(incoming) !== analysed(current)) {
+    const [withRun, without] = analysed(incoming) ? [incoming, current] : [current, incoming];
+    run = without.rawData.length > withRun.rawData.length ? without : withRun;
+  } else {
+    run = incoming.rawData.length >= current.rawData.length ? incoming : current;
+  }
 
   return {
     id: incoming.id || current.id,
     label: incoming.label || current.label || incoming.id || current.id,
-    rawData: incoming.rawData.length >= current.rawData.length ? incoming.rawData : current.rawData,
-    recastData: incoming.recastData.length >= current.recastData.length ? incoming.recastData : current.recastData,
-    traceability: preferredTraceability,
+    rawData: run.rawData,
+    recastData: run.recastData,
+    traceability: run.traceability ?? null,
     companyType: incoming.companyType ?? current.companyType ?? null,
     sector: incoming.sector ?? current.sector ?? null,
   };
@@ -106,4 +124,55 @@ export function mergeCompanyRegistries(current: CompanyRegistry, incoming: Compa
     nextCompanies[companyId] = currentRecord ? mergeCompanyRecord(currentRecord, incomingRecord) : incomingRecord;
   }
   return { companies: nextCompanies };
+}
+
+/**
+ * Takes the merge a sync wrote into local state without undoing what changed
+ * locally while the write was in flight. `submitted` is the registry the sync
+ * was given; `written` is what it stored (theirs merged with `submitted`).
+ *
+ * - A company the tab did not submit came from the shared side: it is added,
+ *   or merged under a local record that appeared meanwhile (the local one
+ *   winning a tie).
+ * - A submitted company still holding the record it was submitted with takes
+ *   the written one, which may carry the shared side's newer run.
+ * - A submitted company edited or removed since is left as the tab has it. A
+ *   plain merge would hand a tie to the stale written record (an upload stored
+ *   with no envelope, against the same-length record submitted before it).
+ */
+export function reconcileWrittenRegistry(
+  local: CompanyRegistry,
+  submitted: CompanyRegistry,
+  written: CompanyRegistry,
+): CompanyRegistry {
+  const companies = { ...local.companies };
+  let changed = false;
+  const take = (companyId: string, current: MultiCompanyRecord | undefined, next: MultiCompanyRecord) => {
+    if (current && sameCompanyRun(current, next)) return;
+    companies[companyId] = next;
+    changed = true;
+  };
+  for (const [companyId, writtenRecord] of Object.entries(written.companies)) {
+    const localRecord = companies[companyId];
+    if (!Object.prototype.hasOwnProperty.call(submitted.companies, companyId)) {
+      take(companyId, localRecord, localRecord ? mergeCompanyRecord(writtenRecord, localRecord) : writtenRecord);
+    } else if (localRecord !== undefined && localRecord === submitted.companies[companyId]) {
+      take(companyId, localRecord, writtenRecord);
+    }
+  }
+  // Unchanged, the tab keeps the registry it has: a new object would schedule
+  // another sync for nothing, and two tabs recovering from each other's writes
+  // would then rewrite the shared registry indefinitely.
+  return changed ? { companies } : local;
+}
+
+/** The same run of the same company: the merge picked these very arrays and envelope. */
+function sameCompanyRun(a: MultiCompanyRecord, b: MultiCompanyRecord): boolean {
+  return a.rawData === b.rawData
+    && a.recastData === b.recastData
+    && (a.traceability ?? null) === (b.traceability ?? null)
+    && a.id === b.id
+    && a.label === b.label
+    && (a.companyType ?? null) === (b.companyType ?? null)
+    && (a.sector ?? null) === (b.sector ?? null);
 }
