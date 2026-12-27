@@ -215,7 +215,10 @@ describe("V3AnalyticsPanel", () => {
     );
 
     expect(html).toContain("V3 Analytics Trust Gate");
-    expect(html).toContain("Economically plausible");
+    // The fixture carries no check that tests the statements (its one check is
+    // diagnostic), so the gate shows the first rung. It showed "Economically
+    // plausible" while a diagnostic check could confirm reconciliation on its own.
+    expect(html).toContain("Syntactically valid");
     expect(html).toContain("V3 Analytics — Executive Overview");
   });
 
