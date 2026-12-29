@@ -108,6 +108,15 @@ export interface ConglomerateSotpCaseInput extends SectorCaseInputBase<"conglome
   readonly segments: readonly ConglomerateSegmentInput[];
   readonly conglomerateDiscountPct: number;
   readonly holdingCompanyNetDebtCr: number;
+  /**
+   * The minority's claim on the consolidated operations when the filings do not
+   * place it in a segment, subtracted after the discount as the run's other
+   * bridges subtract it. Absent is zero: each segment's `minorityInterestCr`
+   * then carries it.
+   */
+  readonly minorityClaimCr?: number;
+  /** Assets outside the valued segments the shareholders own (a carved-out arm's stake), added after the discount. Absent is zero. */
+  readonly nonOperatingAssetsCr?: number;
 }
 
 export interface CyclicalMidCycleCaseInput extends SectorCaseInputBase<"cyclical-mid-cycle"> {

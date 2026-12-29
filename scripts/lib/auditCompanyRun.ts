@@ -27,7 +27,8 @@ import type {
   BankValuationModelResult,
 } from "../../src/engine/bankValuation";
 import type { AllSegmentData, SegmentData } from "../../src/engine/segmentParser";
-import { deriveSectorCase } from "../../src/engine/seade";
+import { deriveSectorCase, type SeadeSegmentSotp } from "../../src/engine/seade";
+import { MIN_SEGMENT_KW } from "../../src/engine/sotpValuation";
 import { executeCatalogSectorCase, toSectorNativeCreditResult } from "../../src/engine/sectorCases";
 import { CURRENT_SECTOR_CASE_REGISTRY } from "../../src/engine/sectorCases/registry";
 import { resolveShareBasis } from "../../src/engine/shareCountTools";
@@ -1343,6 +1344,37 @@ function industrialResult(args: {
   return finalize(result, deriveResultOutcome(result, result.base != null || result.triangulatedValue != null));
 }
 
+/**
+ * The run's segment SOTP, for the conglomerate case: the values it gave each
+ * segment, its discount, and the anchor period whose NFO bridges it, as
+ * `sotpEquityPerShare` bridges it. Null when the run built none.
+ */
+function runSegmentSotp(valuation: ValuationCommandCenterOutput): SeadeSegmentSotp | null {
+  const sotp = valuation.sotp;
+  const dataSource = valuation.conglomerate?.dataSource;
+  if (!sotp || (dataSource !== "parsed" && dataSource !== "preset")) return null;
+  // A parsed SOTP carries the filed segment year it read (runSOTPFromSegmentData),
+  // or "unknown" when the report names none, which is no filed year.
+  const latestYear = "latestYear" in sotp && typeof sotp.latestYear === "string" ? sotp.latestYear : null;
+  const segmentYear = dataSource === "parsed" && latestYear && latestYear !== "unknown" ? latestYear : null;
+  return {
+    dataSource,
+    segmentYear,
+    sotpPreferred: valuation.conglomerate?.sotpPreferred === true,
+    segments: sotp.segments.map((segment) => ({
+      name: segment.name,
+      sectorTemplateId: segment.sectorTemplateId,
+      operatingProfit: segment.operatingProfit,
+      segmentValue: segment.segmentValue,
+      // buildSOTPValuation records 0 for a segment it has no rate to capitalise at.
+      valued: segment.segmentKw > MIN_SEGMENT_KW,
+    })),
+    conglomerateDiscountPct: sotp.conglomerateDiscountPct,
+    anchorPeriodEnd: valuation.anchorPeriod.period_end,
+    anchorNfoCr: valuation.anchorPeriod.bs.NFO,
+  };
+}
+
 /** Run SEADE derivation + sector-case execution for a sector-typed company. */
 function runSeadeSectorCase(args: {
   companyType: string;
@@ -1353,7 +1385,7 @@ function runSeadeSectorCase(args: {
 }): SectorNativeCreditResult[] {
   const { companyType, ticker, pipeline, config, valuation } = args;
   // Only sector-native types have SEADE derivation modules.
-  const sectorTypes = new Set(["telecom", "utility", "cyclical"]);
+  const sectorTypes = new Set(["telecom", "utility", "cyclical", "conglomerate"]);
   if (!sectorTypes.has(companyType)) return [];
   // The periods the run valued (a lending arm carved, a transition year at a
   // twelve-month rate), not the filed recast: M&M's filed figures carry
@@ -1369,6 +1401,7 @@ function runSeadeSectorCase(args: {
       minorityClaimCr: baseCard.valuation.minorityClaim,
       nonOperatingAssetsCr: baseCard.valuation.carvedArmStake ?? 0,
       source: "base scenario card",
+      segmentSotp: valuation ? runSegmentSotp(valuation) : null,
     }
     : undefined;
   try {

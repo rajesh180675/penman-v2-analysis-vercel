@@ -251,6 +251,22 @@ describe.sequential("auditCompanyRun", () => {
     expect(result.outcome).not.toBe("POLICY_WARNING");
   }, 240_000);
 
+  it("values a conglomerate's sector case by the run's own filed-segment SOTP (L&T)", async () => {
+    // L&T files six business segments. The case takes the value the run gave
+    // each, and bridges the consolidated NFO, minority claim and carved stake
+    // once after the discount; that it equals the run's SOTP per share is
+    // pinned in seadeConglomerate.spec.ts.
+    const result = await runAudit("LT");
+    const sector = result.sectorNativeResults?.[0];
+    expect(sector?.caseType).toBe("conglomerate-sotp");
+    expect(sector?.status).toBe("computed");
+    expect(sector?.eligibilityStatus).toBe("eligible");
+    expect(sector?.evidenceRefs.filter((ref) => ref.startsWith("segment-finance:FY"))).toHaveLength(6);
+    expect(sector?.evidenceRefs.filter((ref) => ref.startsWith("seade:derived:holdco-bridge:"))).toHaveLength(1);
+    expect(sector!.perShareInr!).toBeGreaterThan(0);
+    expect(result.flags).toEqual([]);
+  }, 240_000);
+
   it("does not let valuation readiness skip a blocked rigor gate", async () => {
   // Grasim. (Asian Paints, UltraTech, Hindustan Unilever and Reliance held this
   // case in turn; each cleared once a defect upstream was fixed: the forecast's
