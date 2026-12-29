@@ -166,7 +166,8 @@ for (const symbol of symbols) {
       records.push(record);
       continue;
     }
-    const lenderBalanceSheet = extractLenderBalanceSheet(instance, record.fiscalYearEnd);
+    // A lender balance sheet today's extractor no longer finds keeps the one held.
+    const lenderBalanceSheet = extractLenderBalanceSheet(instance, record.fiscalYearEnd) ?? record.lenderBalanceSheet;
     const { lenderBalanceSheet: _held, ...rest } = record;
     records.push({ ...rest, extraction: method, headline, ...(lenderBalanceSheet ? { lenderBalanceSheet } : {}) });
     reread += 1;

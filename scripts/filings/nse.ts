@@ -106,9 +106,11 @@ export function mergeHeldFilings<T extends { readonly xbrlUrl: string; readonly 
 ): { readonly records: T[]; readonly kept: T[] } {
   const usable = (record: T) => record.extraction !== "none";
   const heldByArchive = recordsByArchiveName(held.filter((r) => r.consolidated === consolidated));
-  const read = new Set(fresh.map((r) => archiveName(r.xbrlUrl)));
+  // One archive can come back from both listings: it is one filing.
+  const unique = [...recordsByArchiveName(fresh).values()];
+  const read = new Set(unique.map((r) => archiveName(r.xbrlUrl)));
   const kept: T[] = [];
-  const records = fresh.map((record) => {
+  const records = unique.map((record) => {
     const previous = heldByArchive.get(archiveName(record.xbrlUrl));
     if (!usable(record) && previous && usable(previous) && previous !== record && previous.fiscalYearEnd === record.fiscalYearEnd) {
       kept.push(previous);
