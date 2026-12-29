@@ -100,4 +100,28 @@ describe("SOTP applies the value-driver reinvestment haircut on next-year flow",
     const thin = buildSOTPValuation(period, [{ ...segs[0]!, terminalGrowthOverride: 0.125 }], 0.13);
     expect(thin.segments[0]!.segmentValue).toBeCloseTo(100 / 0.13, 9);
   });
+
+  it("credits growth only where it adds value, so a segment earning more is never worth less", () => {
+    // kw 0.13, g 0.04, NOA 500. Just above g (RONIC 4.2%, NOPAT 21) the growth
+    // form leaves 21·(1 − 0.04/0.042)·1.04/0.09 = 11.56; just below g (RONIC
+    // 3.8%, NOPAT 19) the no-growth value is 19/0.13 = 146.15. The segment
+    // earning more was worth a twelfth as much. Not growing is worth 21/0.13.
+    const segs: SegmentDefinition[] = [
+      { name: "Solo", operatingProfitShare: 1, sectorTemplate: "industrials", terminalGrowthOverride: 0.04 },
+    ];
+    const valueAt = (nopat: number) => buildSOTPValuation(mkPeriod(nopat, 500), segs, 0.13).segments[0]!;
+    const above = valueAt(21);
+    expect(above.segmentValue).toBeCloseTo(21 / 0.13, 9);
+    expect(above.growthCredited).toBe(false);
+    expect(above.segmentValue).toBeGreaterThan(valueAt(19).segmentValue);
+
+    // Across returns from below g to well above kw, value rises with RONIC.
+    const values = [10, 19, 20.5, 21, 30, 50, 65, 80, 100, 150].map((nopat) => valueAt(nopat).segmentValue / nopat);
+    for (let i = 1; i < values.length; i += 1) expect(values[i]!).toBeGreaterThanOrEqual(values[i - 1]! - 1e-12);
+
+    // Growth is credited where RONIC is well above kw (30%: 150·(1 − 0.04/0.30)·1.04/0.09 = 1,502).
+    const high = valueAt(150);
+    expect(high.growthCredited).toBe(true);
+    expect(high.segmentValue).toBeCloseTo(150 * (1 - 0.04 / 0.3) * 1.04 / 0.09, 6);
+  });
 });

@@ -36,11 +36,14 @@ export interface SegmentValue {
   operatingProfit: number;
   allocatedNOA: number;
   sectorTemplateId: string;
+  /** The segment's growth band rate; its value assumes it only when `growthCredited`. */
   terminalGrowth: number;
   impliedMultiple: number | null;
   segmentValue: number;
   /** The rate the segment is discounted at: the operating cost of capital plus its sector adjustment. */
   segmentKw: number;
+  /** True when growing at `terminalGrowth` is worth more than not growing, and the value assumes it. */
+  growthCredited: boolean;
 }
 
 /** Full SOTP result. */
@@ -156,11 +159,19 @@ export function buildSOTPValuation(
     // assets (new capital earns what existing capital earns).
     const ronic = allocatedNOA > 0 ? nopat / allocatedNOA : null;
     const denom = segmentKw - g;
-    // Fail closed on growth that can't be self-funded: when RONIC ≤ g (or RONIC
-    // is unavailable/non-positive), deny the growth credit and fall back to the
-    // no-growth perpetuity NOPAT/kw. Otherwise apply the reinvestment haircut on
-    // next year's flow.
+    // The segment is worth the better of growing at g and not growing: the
+    // value-driver form at g, or at g = 0, which is NOPAT/kw. Growth is credited
+    // only where it adds value. The growth form alone was taken whenever
+    // RONIC > g, and the no-growth value below g, so the value fell to nothing
+    // as RONIC came down to g and jumped back to NOPAT/kw beneath it: a segment
+    // earning less was worth more. Grasim's cement (RONIC 4.47% against g 4%)
+    // was ₹5,602 Cr, where at 3.9% it would have been ₹36,262 Cr. Growth the
+    // segment cannot fund (RONIC ≤ g) or its rate cannot carry (kw − g within a
+    // point) has no growth form and takes the no-growth value, as before. A thin
+    // spread used to null the segment, which the sum then read as ₹0: Tata
+    // Steel's Neelachal Ispat, at 5.9% against 7% growth.
     let segmentVal: number | null;
+    let growthCredited = false;
     if (segmentKw <= MIN_SEGMENT_KW) {
       // No rate to capitalise at.
       segmentVal = null;
@@ -168,16 +179,13 @@ export function buildSOTPValuation(
       // No positive operating income to capitalise — preserve prior behaviour
       // (negative/zero value, null implied multiple).
       segmentVal = nopat / segmentKw;
-    } else if (denom > 0.01 && ronic != null && ronic > g && g > 0) {
-      const distributable = nopat * (1 - g / ronic); // FCF0
-      segmentVal = (distributable * (1 + g)) / denom; // CF1 in the numerator
     } else {
-      // Growth the segment cannot fund, or that its rate cannot carry
-      // (kw − g within a point): no growth credit, the no-growth perpetuity.
-      // A thin spread used to null the segment, which the sum then read as ₹0:
-      // a profitable business valued at nothing (Tata Steel's Neelachal Ispat,
-      // at 5.9% against 7% growth).
-      segmentVal = nopat / segmentKw;
+      const noGrowth = nopat / segmentKw;
+      const growing = denom > 0.01 && ronic != null && ronic > g && g > 0
+        ? (nopat * (1 - g / ronic) * (1 + g)) / denom // FCF0 · (1+g): CF1 in the numerator
+        : null;
+      growthCredited = growing != null && growing > noGrowth;
+      segmentVal = growthCredited ? growing : noGrowth;
     }
     const impliedMultiple = segmentVal != null && nopat > 0 ? segmentVal / nopat : null;
 
@@ -190,6 +198,7 @@ export function buildSOTPValuation(
       impliedMultiple,
       segmentValue: segmentVal ?? 0,
       segmentKw,
+      growthCredited,
     };
   });
 
@@ -207,7 +216,7 @@ export function buildSOTPValuation(
     `SOTP across ${segments.length} segment(s) using consolidated EBIT allocation.`,
     ...segmentValues.map(
       (sv) =>
-        `${sv.name}: OP ${sv.operatingProfit.toFixed(0)} (${sv.sectorTemplateId}, g=${(sv.terminalGrowth * 100).toFixed(1)}%) → ${sv.segmentValue.toFixed(0)}${sv.impliedMultiple ? ` (~${sv.impliedMultiple.toFixed(1)}x OP)` : ""}`,
+        `${sv.name}: OP ${sv.operatingProfit.toFixed(0)} (${sv.sectorTemplateId}, ${sv.growthCredited ? `g=${(sv.terminalGrowth * 100).toFixed(1)}%` : "no growth"}) → ${sv.segmentValue.toFixed(0)}${sv.impliedMultiple ? ` (~${sv.impliedMultiple.toFixed(1)}x OP)` : ""}`,
     ),
     `Sum-of-parts: ${operatingSum.toFixed(0)}`,
     `Conglomerate discount: ${(discount * 100).toFixed(1)}% — ${rationale}`,
