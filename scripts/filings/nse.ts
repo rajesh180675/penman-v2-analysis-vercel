@@ -84,18 +84,23 @@ export function recordsByArchiveName<T extends { readonly xbrlUrl: string }>(rec
 }
 
 /**
- * The held records for years the listings no longer name. A fetcher rewrites
- * its ledger from the listings, and NSE answers an endpoint it has stopped
- * serving for a symbol with an empty listing, not an error: with the annual
- * listing empty and the integrated one naming FY2025 on, the rewrite kept
- * FY2025 on and dropped every year before. A filing on record does not stop
- * being filed, so a year no listing names keeps the records the ledger held.
+ * The held records for years the rewrite produced no record for. A fetcher
+ * rewrites its ledger from the listings, and NSE answers an endpoint it has
+ * stopped serving for a symbol with an empty listing, not an error: with the
+ * annual listing empty and the integrated one naming FY2025 on, the rewrite
+ * kept FY2025 on and dropped every year before. A year can also be listed
+ * under a new filing that cannot be read, with the held record under another
+ * archive name. A filing on record does not stop being filed, so every year
+ * left without a record keeps what the ledger held for it, on the basis the
+ * ledger is written on (consolidated, or standalone where the company files
+ * only that), so no year mixes into the other basis.
  */
-export function heldYearsNotListed<T extends { readonly fiscalYearEnd: string }>(
+export function heldYearsWithoutRecord<T extends { readonly fiscalYearEnd: string; readonly consolidated: boolean }>(
   held: readonly T[],
-  listedYears: ReadonlySet<string>,
+  recordedYears: ReadonlySet<string>,
+  consolidated: boolean,
 ): T[] {
-  return held.filter((record) => !listedYears.has(record.fiscalYearEnd));
+  return held.filter((record) => !recordedYears.has(record.fiscalYearEnd) && record.consolidated === consolidated);
 }
 
 /** A row of the annual results listing. */

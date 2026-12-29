@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { archiveName, heldYearsNotListed, recordsByArchiveName } from "../filings/nse";
+import { archiveName, heldYearsWithoutRecord, recordsByArchiveName } from "../filings/nse";
 
 describe("recordsByArchiveName", () => {
   const held = [
@@ -19,18 +19,32 @@ describe("recordsByArchiveName", () => {
   });
 });
 
-describe("heldYearsNotListed", () => {
-  const held = ["2021-03-31", "2022-03-31", "2023-03-31", "2024-03-31", "2025-03-31", "2026-03-31"].map((fiscalYearEnd) => ({ fiscalYearEnd, xbrlUrl: `${fiscalYearEnd}.xml` }));
+describe("heldYearsWithoutRecord", () => {
+  const held = ["2021-03-31", "2022-03-31", "2023-03-31", "2024-03-31", "2025-03-31", "2026-03-31"]
+    .map((fiscalYearEnd) => ({ fiscalYearEnd, consolidated: true, xbrlUrl: `${fiscalYearEnd}.xml` }));
 
-  it("keeps every held year when the annual listing comes back empty and the integrated one names FY2025 on", () => {
-    // The rewrite was rebuilt from the listings alone: it kept FY2025–26 and
-    // dropped FY2021–24, the years FY2025 core income is judged against.
-    const listed = new Set(["2025-03-31", "2026-03-31"]);
-    expect(heldYearsNotListed(held, listed).map((r) => r.fiscalYearEnd)).toEqual(["2021-03-31", "2022-03-31", "2023-03-31", "2024-03-31"]);
+  it("keeps every held year the rewrite read nothing for", () => {
+    // The annual listing came back empty and the integrated one named FY2025–26:
+    // the rewrite kept FY2025–26 and dropped FY2021–24, the years FY2025 core
+    // income is judged against.
+    const recorded = new Set(["2025-03-31", "2026-03-31"]);
+    expect(heldYearsWithoutRecord(held, recorded, true).map((r) => r.fiscalYearEnd)).toEqual(["2021-03-31", "2022-03-31", "2023-03-31", "2024-03-31"]);
   });
 
-  it("keeps nothing for a year the listings still name, so a re-read filing replaces it", () => {
-    const listed = new Set(held.map((r) => r.fiscalYearEnd));
-    expect(heldYearsNotListed(held, listed)).toEqual([]);
+  it("keeps a year that is listed but whose filing could not be read", () => {
+    // FY2025 is listed under a new archive name whose download failed, so the
+    // rewrite has no FY2025 record, though the listing names the year.
+    const recorded = new Set(["2026-03-31"]);
+    expect(heldYearsWithoutRecord(held, recorded, true).map((r) => r.fiscalYearEnd)).toContain("2025-03-31");
+  });
+
+  it("keeps nothing for a year the rewrite read again, so a revised filing replaces it", () => {
+    expect(heldYearsWithoutRecord(held, new Set(held.map((r) => r.fiscalYearEnd)), true)).toEqual([]);
+  });
+
+  it("keeps no record on the other basis, so standalone years do not join a consolidated ledger", () => {
+    const standalone = held.map((r) => ({ ...r, consolidated: false }));
+    expect(heldYearsWithoutRecord(standalone, new Set(["2025-03-31"]), true)).toEqual([]);
+    expect(heldYearsWithoutRecord(standalone, new Set(["2025-03-31"]), false)).toHaveLength(5);
   });
 });

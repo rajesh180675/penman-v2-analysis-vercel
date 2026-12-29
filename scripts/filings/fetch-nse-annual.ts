@@ -26,7 +26,7 @@ import {
   type AnnualHeadline,
   type LenderBalanceSheet,
 } from "../../src/engine/filings/xbrlInstance";
-import { annualListingUrl, archiveName, curl, heldYearsNotListed, INTEGRATED_REFERER, integratedListingUrl, isXbrl, listedFilings, recordsByArchiveName, RESULTS_REFERER, sleep, type NseIntegratedRow, type NseResultRow } from "./nse";
+import { annualListingUrl, archiveName, curl, heldYearsWithoutRecord, INTEGRATED_REFERER, integratedListingUrl, isXbrl, listedFilings, recordsByArchiveName, RESULTS_REFERER, sleep, type NseIntegratedRow, type NseResultRow } from "./nse";
 
 const ROOT = resolve(fileURLToPath(new URL(".", import.meta.url)), "../..");
 const arg = (name: string) => process.argv.find((a) => a.startsWith(`--${name}=`))?.split("=")[1] ?? null;
@@ -131,10 +131,10 @@ for (const symbol of symbols) {
       ...(lenderBalanceSheet ? { lenderBalanceSheet } : {}),
     });
   }
-  // A year the listings no longer name keeps what the ledger held for it.
-  const kept = heldYearsNotListed([...held.values()], new Set(consolidated.map((f) => f.fiscalYearEnd)));
+  // A year left without a record keeps what the ledger held for it, on this ledger's basis.
+  const kept = heldYearsWithoutRecord([...held.values()], new Set(records.map((r) => r.fiscalYearEnd)), hasConsolidated);
   if (kept.length) {
-    console.log(`${symbol}: the listings no longer name ${[...new Set(kept.map((r) => r.fiscalYearEnd))].join(", ")}; kept the ${kept.length} record(s) the ledger held`);
+    console.log(`${symbol}: no record read now for ${[...new Set(kept.map((r) => r.fiscalYearEnd))].join(", ")}; kept the ${kept.length} record(s) the ledger held`);
     records.push(...kept);
   }
   records.sort((a, b) => a.fiscalYearEnd.localeCompare(b.fiscalYearEnd) || a.filingDate.localeCompare(b.filingDate));
