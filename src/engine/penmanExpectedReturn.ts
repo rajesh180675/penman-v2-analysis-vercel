@@ -14,6 +14,7 @@
  */
 
 import type { RecastPeriod } from "./types";
+import { medianHistoricalGrowth } from "./reverseDCF";
 
 // ─── Types ─────────────────────────────────────────────────────────────────
 
@@ -31,7 +32,9 @@ export interface PenmanExpectedReturn {
   // Inputs used
   rnoa: number;
   omega: number;
-  growth: number;                   // NOA growth rate
+  growth: number;                   // median growth, clamped to −5%…25%
+  /** What `growth` measures: annualised sales, or NOA when no sales are filed. */
+  growthBasis: "sales" | "noa";
   costOfCapital: number;
   bookValuePerShare: number;
   pricePerShare: number;
@@ -71,7 +74,6 @@ export function computePenmanExpectedReturn(
   if (!Number.isFinite(marketPricePerShare) || !Number.isFinite(sharesOutstanding)) return null;
 
   const latest = data[data.length - 1]!;
-  const prev = data[data.length - 2]!;
 
   // Extract RNOA. Guard against NaN: when EngineConfig is under-specified
   // (missing tax_rate_mode / statutory_tax_rate) the OI computation in
@@ -88,19 +90,16 @@ export function computePenmanExpectedReturn(
   const pb = marketPricePerShare / bookValuePerShare;
   if (!Number.isFinite(pb) || pb <= 0) return null;
 
-  // NOA growth rate (from latest two periods)
+  // The median growth of the last five years, of annualised sales where they
+  // are filed and of NOA where not, as the reverse DCF beside it reads it. NOA
+  // small beside sales measures the base, not the business: Nestlé's read 97%.
+  // With no pair it can read, the latest year's NOA growth stands in, as it
+  // did before (an NOA that turned negative reads as a fall, clamped below).
   const noaCurrent = latest.bs?.NOA ?? 0;
-  const noaPrev = prev.bs?.NOA ?? 0;
-  const noaGrowth = noaPrev > 0 ? (noaCurrent - noaPrev) / noaPrev : 0;
-  // Use median of available growth rates for stability
-  const growthRates: number[] = [];
-  for (let i = data.length - 1; i >= Math.max(1, data.length - 5); i--) {
-    const cur = data[i]!.bs?.NOA ?? 0;
-    const prv = data[i - 1]!.bs?.NOA ?? 0;
-    if (prv > 0 && cur > 0) growthRates.push((cur - prv) / prv);
-  }
-  growthRates.sort((a, b) => a - b);
-  const g = growthRates.length > 0 ? growthRates[Math.floor(growthRates.length / 2)]! : noaGrowth;
+  const median = medianHistoricalGrowth(data);
+  const noaPrev = data[data.length - 2]!.bs?.NOA ?? 0;
+  const g = median.samples > 0 ? median.growth : noaPrev > 0 ? (noaCurrent - noaPrev) / noaPrev : 0;
+  const growthBasis = median.basis;
 
   // Clamp growth to reasonable range
   const gClamped = Math.max(-0.05, Math.min(0.25, g));
@@ -162,7 +161,7 @@ export function computePenmanExpectedReturn(
   const growthJustified = rnoa > costOfCapital && omega > 0.5 && gClamped > 0;
 
   // Narrative
-  const narrative = buildNarrative(expectedReturn, verdict, rnoa, omega, gClamped, pb, costOfCapital, growthPremiumPct, growthJustified);
+  const narrative = buildNarrative(expectedReturn, verdict, rnoa, omega, gClamped, growthBasis, pb, costOfCapital, growthPremiumPct, growthJustified);
 
   return {
     expectedReturn,
@@ -174,6 +173,7 @@ export function computePenmanExpectedReturn(
     rnoa,
     omega,
     growth: gClamped,
+    growthBasis,
     costOfCapital,
     bookValuePerShare,
     pricePerShare: marketPricePerShare,
@@ -195,7 +195,7 @@ export function computePenmanExpectedReturn(
 
 function buildNarrative(
   er: number, verdict: string, rnoa: number, omega: number,
-  g: number, pb: number, r: number, gpPct: number, gpJustified: boolean,
+  g: number, growthBasis: "sales" | "noa", pb: number, r: number, gpPct: number, gpJustified: boolean,
 ): string {
   const erPct = (er * 100).toFixed(1);
   const rnoaPct = (rnoa * 100).toFixed(1);
@@ -207,12 +207,12 @@ function buildNarrative(
   } else if (verdict === "expensive") {
     line1 = `Expected return of ${erPct}% falls short of 15% hurdle — market prices in optimistic assumptions.`;
   } else {
-    line1 = `Expected return of ${erPct}% is near the 15% hurdle — fairly valued at current levels.`;
+    line1 = `Expected return of ${erPct}% is near the 15% hurdle — fairly valued at this price.`;
   }
 
   const line2 = `Profitability: RNOA ${rnoaPct}% ${rnoa > r ? "exceeds" : "below"} cost of capital (${(r * 100).toFixed(1)}%). ` +
     `Moat persistence: ω=${omega.toFixed(2)} (${omega > 0.65 ? "strong" : omega > 0.5 ? "moderate" : "weak"}). ` +
-    `Growth: ${gPct}% NOA expansion.`;
+    `Growth: ${gPct}% ${growthBasis === "sales" ? "sales growth" : "NOA expansion"}.`;
 
   const line3 = `At P/B of ${pb.toFixed(1)}×, market embeds ${(gpPct * 100).toFixed(0)}% growth premium over EPV. ` +
     (gpJustified ? "Premium appears justified by profitability + moat." : "Premium may be excessive given weak moat or returns below cost of capital.");

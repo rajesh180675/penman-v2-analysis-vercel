@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { computeReverseDCF, reverseDcfPriceDate } from "../reverseDCF";
+import { computeReverseDCF, reverseDcfPriceDate, yearEndPriceBasis } from "../reverseDCF";
 import type { RecastPeriod } from "../types";
 
 function buildRecastForRDCF(rnoa: number, noaSeries: number[], cse: number, nfo: number, kwStructural?: number): RecastPeriod[] {
@@ -323,6 +323,15 @@ describe("reverseDCF", () => {
       // Shares issued (CSE grows by more than CNI) pay nothing, not a negative distribution.
       const issued = [periods[0]!, { ...periods[1]!, bs: { CSE: 12000 } }] as unknown as RecastPeriod[];
       expect(reverseDcfPriceDate(issued, "2026-03-31", 100, 0.12)!.dividendsPerShare).toEqual([0]);
+    });
+
+    it("gives the quote and the quote at the year-end, for the panels that set it against the year-end", () => {
+      const basis = yearEndPriceBasis(1350, { years: 1, ke: 0.12, dividendsPerShare: [5] })!;
+      expect(basis.quoted).toBe(1350);
+      expect(basis.yearEnd).toBeCloseTo(1355 / 1.12, 9);
+      expect(basis.yearsToPriceDate).toBe(1);
+      expect(yearEndPriceBasis(1350, undefined)).toEqual({ quoted: 1350, yearEnd: 1350, yearsToPriceDate: 0 });
+      expect(yearEndPriceBasis(null, undefined)).toBeNull();
     });
 
     it("reads historical growth from sales, not from an NOA small beside them", () => {
