@@ -278,21 +278,41 @@ describe.sequential("SEADE — sector evidence auto-derivation (real data)", () 
     }
   });
 
-  it("blocks Tata Steel on its equity bridge, not on its cash flow", () => {
-    // At its 15-year median core EBITDA margin (11.2%) and capex intensity
-    // (7.4%), Tata Steel's mid-cycle FCFF is positive but its enterprise value
-    // falls short of ₹94,034 Cr of net debt; the run's own base case values
-    // the equity at ₹24 a share. Only the published-value guard may fail.
+  it("charges the capex that holding the business and growing it at g costs, not the capex that funded past growth", () => {
+    // Tata Steel at its run's rates (FY25 basis: kw 7.40%, g 2.25%). The median
+    // historical capex share (7.3% of sales, Kalinganagar and the growth years
+    // included) charged ₹15,962 Cr a year for a business the case grows at
+    // 2.25%, and its EV fell short of ₹94,034 Cr of net debt. Depreciation plus
+    // g × NOA is what growing at g costs.
     if (!tatasteel) return;
+    const runValuation = { ke: 0.1, kw: 0.074, terminalGrowth: 0.0225, minorityClaimCr: 54, nonOperatingAssetsCr: 0, source: "test run" };
     const res = deriveSectorCase({
       issuerId: "TATASTEEL", companyType: "cyclical",
       periods: tatasteel.periods, config: tatasteel.config, sharesOutstandingCr: tatasteel.shares,
+      runValuation,
     });
+    const inputs = res.derived!.inputs;
+    if (inputs.caseType !== "cyclical-mid-cycle") throw new Error("case mismatch");
+    const latest = tatasteel.periods.at(-1)!;
+    expect(inputs.sustainingCapexCr).toBeCloseTo(inputs.depreciationCr + 0.0225 * latest.bs.NOA, 6);
+    expect(res.derived!.provenance["sustainingCapexCr"]!.formula).toMatch(/depreciation .* \+ g 2\.25% × NOA/);
+    const historicalShare = latest.cf.Capex / latest.is.Sales;
+    expect(inputs.sustainingCapexCr).toBeLessThan(inputs.normalizedVolume * historicalShare);
     const modelId = CURRENT_SECTOR_CASE_REGISTRY.require(res.derived!.caseType).modelId;
-    const exec = executeCatalogSectorCase({ modelId, input: res.derived!.inputs });
-    expect(exec.status).toBe("blocked");
-    const failed = exec.caseResult?.guardResults.filter((g) => g.status === "failed").map((g) => g.guardId);
-    expect(failed).toEqual(["output.finite-valuation"]);
+    const exec = executeCatalogSectorCase({ modelId, input: inputs });
+    expect(exec.status, exec.reasonCodes.join(", ")).toBe("computed");
+    const computed = exec.caseResult;
+    if (computed?.status !== "computed") throw new Error("case not computed");
+    expect(computed.equityValueCr).toBeGreaterThan(0);
+
+    // A negative g releases capital as the business shrinks; it is not credited.
+    const shrinking = deriveSectorCase({
+      issuerId: "TATASTEEL", companyType: "cyclical",
+      periods: tatasteel.periods, config: tatasteel.config, sharesOutstandingCr: tatasteel.shares,
+      runValuation: { ...runValuation, terminalGrowth: -0.01 },
+    }).derived!.inputs;
+    if (shrinking.caseType !== "cyclical-mid-cycle") throw new Error("case mismatch");
+    expect(shrinking.sustainingCapexCr).toBe(shrinking.depreciationCr);
   });
 
   it("discounts a cyclical's FCFF at the run's kw and bridges the run's minority claim and carved stake", () => {
