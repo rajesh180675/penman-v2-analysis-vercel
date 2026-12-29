@@ -192,6 +192,32 @@ describe("reverseDCF", () => {
     expect(result!.impliedGrowth).toBeGreaterThan(-0.15);
   });
 
+  it("takes the minority claim off every equity value, as the growth solver does", () => {
+    // 1,000 of the book equity belongs to minorities: NOA 14,600 = CSE 11,600 + NFO 2,000 + MI 1,000.
+    const data = buildRecastForRDCF(0.20, [10000, 11000, 12100, 13300, 14600], 11600, 2000);
+    const latest = data[data.length - 1]!;
+    (latest.bs as { MI: number }).MI = 1000;
+    const result = computeReverseDCF(data, 0.13, 0.60, 1500, 12.6)!;
+    const reoi = (0.20 - 0.13) * 14600;
+    // No-growth equity: NOA + ReOI / r − NFO − MI.
+    expect(result.priceDecomposition.noGrowthValue).toBeCloseTo((14600 + reoi / 0.13 - 2000 - 1000) / 12.6, 6);
+    // Zero growth with fade: CSE + ReOI / (1 + r − ω), on the same book equity the growth solver starts from.
+    expect(result.sensitivity.priceAtZeroGrowth).toBeCloseTo((11600 + reoi / (1.13 - 0.60)) / 12.6, 6);
+  });
+
+  it("values near-term growth as five years of growth held at the level reached", () => {
+    // Historical NOA growth is 10% (median of 10%, 10%, 9.9%, 9.8%).
+    const data = buildRecastForRDCF(0.20, [10000, 11000, 12100, 13300, 14600], 12600, 2000);
+    const result = computeReverseDCF(data, 0.13, 0.60, 1500, 12.6)!;
+    const reoi = (0.20 - 0.13) * 14600;
+    // Equity if ReOI grows 10% for five years and then holds flat.
+    let pv = 0;
+    for (let t = 1; t <= 5; t++) pv += (reoi * 1.1 ** t) / 1.13 ** t;
+    pv += (reoi * 1.1 ** 5) / 0.13 / 1.13 ** 5;
+    const growThenHold = (14600 + pv - 2000) / 12.6;
+    expect(result.priceDecomposition.noGrowthValue + result.priceDecomposition.nearTermGrowth).toBeCloseTo(growThenHold, 6);
+  });
+
   // ── S-9.4C regression: operating residual income is charged at structural kw,
   // not cost-of-equity. Triangulated so it asserts the fix is LIVE (output
   // tracks the stamped kw and diverges from the ke-charged result), not merely

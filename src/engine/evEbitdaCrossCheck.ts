@@ -25,7 +25,7 @@ export interface EvEbitdaCrossCheck {
   evFromMedian: number | null;
   evFromP25: number | null;
   evFromP75: number | null;
-  /** Implied equity value from median multiple minus net financial obligations. */
+  /** Implied equity value from the median multiple, less net financial obligations and the minority claim. */
   equityFromMedian: number | null;
   /** Implied equity value from 25th percentile (bear case). */
   equityFromP25: number | null;
@@ -48,6 +48,8 @@ export interface EvEbitdaCrossCheck {
 export function computeEvEbitdaCrossCheck(
   latest: RecastPeriod,
   peers?: EvEbitdaPeerContext[] | undefined,
+  /** The minority claim the equity bridge subtracts; book minority interest when absent. */
+  minorityClaim?: number | null | undefined,
 ): EvEbitdaCrossCheck {
   const ebitda = latest.cf.EBITDA ?? 0;
   const nfo = latest.bs.NFO;
@@ -81,12 +83,17 @@ export function computeEvEbitdaCrossCheck(
   const multiple = evEbitdaCompany ?? evEbitdaMedian;
   const enterpriseValue = multiple != null ? ebitda * multiple : null;
 
-  // Implied equity value from median multiple minus nfo, plus any carved
-  // lending-arm stake: the multiple prices the industrial EBITDA only.
+  // Implied equity value from the median multiple: the EBITDA is consolidated,
+  // so the enterprise it prices carries the minority's share, which comes off
+  // with net debt (NOA = CSE + NFO + MI). Plus any carved lending-arm stake:
+  // the multiple prices the industrial EBITDA only.
   const stake = latest.bs.CarvedArmStakeValue ?? 0;
-  const equityFromMedian = evFromMedian != null ? evFromMedian - nfo + stake : null;
-  const equityFromP25 = evFromP25 != null ? evFromP25 - nfo + stake : null;
-  const equityFromP75 = evFromP75 != null ? evFromP75 - nfo + stake : null;
+  const minorityInterest = minorityClaim != null && Number.isFinite(minorityClaim)
+    ? minorityClaim
+    : Number.isFinite(latest.bs.MI) ? latest.bs.MI : 0;
+  const equityFromMedian = evFromMedian != null ? evFromMedian - nfo - minorityInterest + stake : null;
+  const equityFromP25 = evFromP25 != null ? evFromP25 - nfo - minorityInterest + stake : null;
+  const equityFromP75 = evFromP75 != null ? evFromP75 - nfo - minorityInterest + stake : null;
 
   const label = buildLabel({
     ebitda,
@@ -119,13 +126,18 @@ export function computeEvEbitdaCrossCheck(
   };
 }
 
-/** Update cross-check with actual market-derived EV/EBITDA when price available. */
+/**
+ * Update cross-check with actual market-derived EV/EBITDA when price available.
+ * The EBITDA is consolidated, so the enterprise value it is set against is the
+ * market value of the equity plus net debt plus the minority interest.
+ */
 export function updateEvEbitdaWithMarketPrice(
   crossCheck: EvEbitdaCrossCheck,
   marketCap: number,
   nfo: number,
+  minorityInterest: number,
 ): EvEbitdaCrossCheck {
-  const enterpriseValue = marketCap + nfo;
+  const enterpriseValue = marketCap + nfo + (Number.isFinite(minorityInterest) ? minorityInterest : 0);
   const evEbitdaCompany = crossCheck.ebitdaT > 0 ? enterpriseValue / crossCheck.ebitdaT : null;
 
   return {

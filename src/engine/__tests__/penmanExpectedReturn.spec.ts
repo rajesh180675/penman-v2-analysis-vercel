@@ -12,6 +12,16 @@ function buildRecastForPER(rnoa: number, noaSeries: number[], cse: number, nfo: 
 }
 
 describe("penmanExpectedReturn", () => {
+  it("takes the minority claim off the EPV, as the reverse DCF does", () => {
+    const data = buildRecastForPER(0.25, [8000, 8800, 9700, 10670, 11700], 50000, 5000);
+    const without = computePenmanExpectedReturn(data, 0.13, 0.65, 400, 100)!;
+    (data[data.length - 1]!.bs as { MI: number }).MI = 1000;
+    const withMinority = computePenmanExpectedReturn(data, 0.13, 0.65, 400, 100)!;
+    // EPV = RNOA × NOA / r − NFO − MI, over 100 shares.
+    expect(withMinority.valuationLayers.epvPerShare).toBeCloseTo((0.25 * 11700 / 0.13 - 5000 - 1000) / 100, 6);
+    expect(without.valuationLayers.epvPerShare - withMinority.valuationLayers.epvPerShare).toBeCloseTo(10, 6);
+  });
+
   it("computes expected return for a high-RNOA stock at low P/B", () => {
     // RNOA=25%, NOA growing ~10%, CSE=50000cr, shares=100cr → BV/share=500
     // Market price=400 → P/B=0.8 → should be attractive

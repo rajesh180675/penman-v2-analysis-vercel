@@ -161,12 +161,28 @@ describe("EV/EBITDA cross-check", () => {
     const period =mkPeriod(130);
     const base = computeEvEbitdaCrossCheck(period, peers);
     const marketCap = 5000;
-    const updated = updateEvEbitdaWithMarketPrice(base, marketCap, period.bs.NFO);
+    const updated = updateEvEbitdaWithMarketPrice(base, marketCap, period.bs.NFO, period.bs.MI);
 
     // EV = 5000 + (-50) = 4950
     expect(updated.enterpriseValue).toBe(4950);
     // EV/EBITDA = 4950 / 130 = 38.08
     expect(updated.evEbitdaCompany).toBeCloseTo(4950 / 130, 2);
+  });
+
+  it("counts the minority interest in the enterprise a consolidated EBITDA prices", () => {
+    // 120 of the book equity belongs to minorities: NOA = CSE + NFO + MI.
+    const base = mkPeriod(130);
+    const period = { ...base, bs: { ...base.bs, CSE: base.bs.CSE - 120, MI: 120 } };
+    // From the price: EV = market cap + NFO + MI = 5000 − 50 + 120.
+    const updated = updateEvEbitdaWithMarketPrice(computeEvEbitdaCrossCheck(period, peers), 5000, period.bs.NFO, period.bs.MI);
+    expect(updated.enterpriseValue).toBe(5070);
+    expect(updated.evEbitdaCompany).toBeCloseTo(5070 / 130, 6);
+    // From the peer median: equity = EV − NFO − MI = 1560 + 50 − 120.
+    const fromPeers = computeEvEbitdaCrossCheck(period, peers);
+    expect(fromPeers.equityFromMedian).toBeCloseTo(1490, 6);
+    expect(fromPeers.equityFromP25).toBeCloseTo(130 * 11 + 50 - 120, 6);
+    // A valued minority claim, when the caller has one, replaces the book figure.
+    expect(computeEvEbitdaCrossCheck(period, peers, 300).equityFromMedian).toBeCloseTo(1560 + 50 - 300, 6);
   });
 
   it("includes label explaining the cross-check", () => {

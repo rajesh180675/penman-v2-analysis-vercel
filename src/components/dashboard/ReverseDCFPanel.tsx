@@ -40,6 +40,13 @@ export default function ReverseDCFPanel({ reverseDCF }: Props) {
   ] as const;
 
   const decomp = r.priceDecomposition;
+  // The bar draws the price as three parts, so it is drawn only when they are
+  // one: neither of the first two below zero, and the two together no more
+  // than the price. Otherwise the long-term part is not zero but negative (the
+  // price is below what history's growth for five years adds), or growth
+  // destroys value (RNOA below the rate), and the values are given as rupees.
+  const splitsPrice = decomp.noGrowthPct >= 0 && decomp.nearTermPct >= 0
+    && decomp.noGrowthPct + decomp.nearTermPct <= 1 + 1e-9;
 
   return (
     <div className="rounded-xl border border-teal-200 dark:border-teal-800 bg-teal-50/60 dark:bg-teal-950/40 p-4 space-y-3">
@@ -99,8 +106,25 @@ export default function ReverseDCFPanel({ reverseDCF }: Props) {
       </p>
 
       {/* Price Decomposition Bar */}
+      {!splitsPrice ? (
+        <div className="text-xs text-slate-500 dark:text-slate-400">
+          <p className="mb-1">Price Decomposition (₹{r.marketPrice.toFixed(2)})</p>
+          <p>
+            No growth <span className="text-slate-800 dark:text-slate-200 font-medium">{dollar(decomp.noGrowthValue)}</span>
+            {" · "}five years of growth at the historical rate <span className="text-slate-800 dark:text-slate-200 font-medium">{dollar(decomp.nearTermGrowth)}</span>
+            {" · "}remainder <span className="text-slate-800 dark:text-slate-200 font-medium">{dollar(r.marketPrice - decomp.noGrowthValue - decomp.nearTermGrowth)}</span>
+          </p>
+          <p className="mt-1">
+            {decomp.nearTermGrowth < 0
+              ? "Growth at a return below the cost of capital subtracts value, so the parts do not split the price into a bar."
+              : decomp.noGrowthValue < 0
+                ? "The no-growth value is below zero, so the parts do not split the price into a bar."
+                : "The price is below the no-growth value plus five years of growth at the historical rate: it implies growth below history's."}
+          </p>
+        </div>
+      ) : (
       <div>
-        <p className="text-xs text-slate-500 mb-1">Price Decomposition (${r.marketPrice.toFixed(2)})</p>
+        <p className="text-xs text-slate-500 mb-1">Price Decomposition (₹{r.marketPrice.toFixed(2)})</p>
         <div className="flex h-5 rounded overflow-hidden text-[10px] font-medium">
           <div className="bg-slate-600 flex items-center justify-center text-slate-800 dark:text-slate-200" style={{ width: `${decomp.noGrowthPct * 100}%` }}>
             {(decomp.noGrowthPct * 100).toFixed(0)}%
@@ -116,6 +140,7 @@ export default function ReverseDCFPanel({ reverseDCF }: Props) {
           <span>No Growth</span><span>Near-term</span><span>Long-term</span>
         </div>
       </div>
+      )}
 
       {/* Sensitivity */}
       <div className="grid grid-cols-5 gap-1 text-center text-[10px]">
