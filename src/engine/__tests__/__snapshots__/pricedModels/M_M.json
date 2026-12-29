@@ -1,0 +1,53 @@
+{
+  "rung": "production-ready",
+  "marketPrice": 3442,
+  "priceDate": "2026-12-24",
+  "yearsToPriceDate": 1.7330595,
+  "sharesAtValuationDate": 111.97,
+  "scenarios": [
+    {
+      "key": "stress",
+      "valueAtPriceDate": 488.40648,
+      "marginOfSafetyPct": -6.0474085
+    },
+    {
+      "key": "base",
+      "valueAtPriceDate": 869.44403,
+      "marginOfSafetyPct": -2.9588517
+    },
+    {
+      "key": "bull",
+      "valueAtPriceDate": 1174.2236,
+      "marginOfSafetyPct": -1.9312985
+    },
+    {
+      "key": "historical-panic",
+      "valueAtPriceDate": 406.78284,
+      "marginOfSafetyPct": -7.4615172
+    }
+  ],
+  "reverseDcf": {
+    "industrialPrice": 3383.6276,
+    "impliedOwnerEarningsGrowth": null,
+    "impliedGrowthOutsideSearch": "above",
+    "impliedTerminalROIC": 1.042593,
+    "impliedKE": 0.076646454
+  },
+  "reverseDcfMonteCarlo": {
+    "impliedGrowthP5": 0.048529387,
+    "impliedGrowthP50": 0.16926129,
+    "impliedGrowthP95": 0.2011166,
+    "convergedPaths": 5193
+  },
+  "evEbitda": {
+    "enterpriseValue": 356817.35,
+    "evEbitdaCompany": 17.338202
+  },
+  "epvMarginOfSafety": -0.88177855,
+  "signal": {
+    "state": "watchlist",
+    "baseUpsidePct": -0.7474015,
+    "stressUpsidePct": -0.85810387,
+    "opportunityScore": 9.7983666
+  }
+}

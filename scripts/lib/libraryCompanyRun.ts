@@ -5,6 +5,7 @@ import type { BankQualityIndicators } from "../../src/engine/bankQualityIndicato
 import { parseCapitalineZip } from "../../src/engine/capitalineParser";
 import type { LibraryCompany } from "../../src/components/data-entry/companyRegistry";
 import { loadCompanyRun, type CompanyRunState } from "../../src/next/companyRun";
+import type { LiveMarketDataSnapshot } from "../../src/engine/marketData";
 
 /**
  * The app's own run of a library company (src/next/companyRun.ts), with the
@@ -13,7 +14,8 @@ import { loadCompanyRun, type CompanyRunState } from "../../src/next/companyRun"
  * from the app, or from the other, in how a company is loaded.
  *
  * `now` is the run's clock: its analysis date, timestamps and run id, and the
- * date the market packs are resolved on. No live market price is supplied.
+ * date the market packs are resolved on. No live market price is supplied: a
+ * caller that needs the price-dependent models passes a dated quote of its own.
  */
 export async function runLibraryCompany(
   projectRoot: string,
@@ -24,6 +26,8 @@ export async function runLibraryCompany(
     readonly bankQuality?: BankQualityIndicators | null;
     /** Each parse, in the order the run reads them: consolidated first, then standalone. */
     readonly onParse?: (result: Awaited<ReturnType<typeof parseCapitalineZip>>) => void;
+    /** The quote the run is priced at; none by default. */
+    readonly marketSnapshot?: LiveMarketDataSnapshot | null;
   },
 ): Promise<Exclude<CompanyRunState, { status: "loading" }>> {
   return loadCompanyRun(company, undefined, {
@@ -36,7 +40,7 @@ export async function runLibraryCompany(
       options.onParse?.(result);
       return { periods: result.periods, debug: result.debug, segmentData: result.segmentData?.business ?? result.segmentData?.mixed ?? null };
     },
-    fetchMarketSnapshot: async () => null,
+    fetchMarketSnapshot: async () => options.marketSnapshot ?? null,
     run: (input) => executeLegacyAnalysisRun(input),
     now: () => options.now,
     fetchBankQuality: async () => options.bankQuality ?? null,
