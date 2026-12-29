@@ -133,7 +133,9 @@ export function runValuationModels(input: ValuationModelsInput) {
   // The Monte Carlo prices FCFF, so against the enterprise at the valuation
   // date: the equity price there plus net debt and the minority claim the
   // cash DCF's bridge subtracts, discounted at the base card's kw (S-9.4C).
-  const enterpriseValuePerShare = equityPriceAtValuationDate != null && shares != null && shares > 0
+  // A non-positive equity price (a carved stake worth the price or more) is
+  // no market view of the operations, however much debt they carry.
+  const enterpriseValuePerShare = equityPriceAtValuationDate != null && equityPriceAtValuationDate > 0 && shares != null && shares > 0
     ? equityPriceAtValuationDate + (latest.bs.NFO + (baseCard?.valuation.minorityClaim ?? latest.bs.MI)) / shares
     : null;
   const { workingCapitalGateResult, cleanSurplusResult, damodaranCapmResult, reverseDcfMonteCarloResult } =

@@ -52,6 +52,20 @@ describe("reverseDcfMonteCarlo (Plan 5 PR-5.1)", () => {
     expect(r.impliedGrowthP50).toBeLessThan(0.12);
   });
 
+  it("prices a path at the rate it drew, even when its explicit growth is faster", () => {
+    // Clamped to the explicit growth + 0.1pp, a fast-growth draw had its rate
+    // raised to just above the growth, a value the price did not choose. Now
+    // such a path is priced at its own rate, and is discarded only when no
+    // terminal growth prices it.
+    const fast = runReverseDcfMonteCarlo({ ...baseInputs, growth: { mean: 0.14, sigma: 0.001 }, wacc: { mean: 0.11, sigma: 0.001 }, currentPrice: 400, runId: "fast-growth" });
+    expect(fast.convergedPaths).toBeGreaterThan(1900);
+    expect(fast.impliedGrowthP50).toBeLessThan(0.11);
+    // A price below what the explicit period alone is worth leaves no terminal growth.
+    const cheap = runReverseDcfMonteCarlo({ ...baseInputs, growth: { mean: 0.14, sigma: 0.001 }, wacc: { mean: 0.11, sigma: 0.001 }, currentPrice: 5, runId: "too-cheap" });
+    expect(cheap.convergedPaths).toBe(0);
+    expect(cheap.discardedPaths).toBe(2000);
+  });
+
   it("horizon 5 vs horizon 15 with same runId yields different P50", () => {
     const short = runReverseDcfMonteCarlo({ ...baseInputs, horizonYears: 5, runId: "horizon-test" });
     const long = runReverseDcfMonteCarlo({ ...baseInputs, horizonYears: 15, runId: "horizon-test" });
