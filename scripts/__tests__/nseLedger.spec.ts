@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { archiveName, mergeHeldYears, recordsByArchiveName } from "../filings/nse";
+import { archiveName, mergeHeldFilings, recordsByArchiveName } from "../filings/nse";
 
 describe("recordsByArchiveName", () => {
   const held = [
@@ -19,46 +19,45 @@ describe("recordsByArchiveName", () => {
   });
 });
 
-describe("mergeHeldYears", () => {
-  const rec = (fiscalYearEnd: string, extraction = "four-d", consolidated = true, xbrlUrl = `${fiscalYearEnd}.xml`) => ({ fiscalYearEnd, extraction, consolidated, xbrlUrl });
-  const held = ["2021-03-31", "2022-03-31", "2023-03-31", "2024-03-31", "2025-03-31", "2026-03-31"].map((y) => rec(y));
+describe("mergeHeldFilings", () => {
+  const rec = (fiscalYearEnd: string, xbrlUrl: string, extraction = "id-convention", consolidated = true, filingDate = fiscalYearEnd) =>
+    ({ fiscalYearEnd, xbrlUrl, extraction, consolidated, filingDate });
+  const held = ["2021", "2022", "2023", "2024", "2025", "2026"].map((y) => rec(`${y}-03-31`, `https://a/ANNUAL_${y}.xml`));
   const years = (records: readonly { fiscalYearEnd: string }[]) => records.map((r) => r.fiscalYearEnd).sort();
 
-  it("keeps every held year the run read nothing for", () => {
-    // The annual listing came back empty and the integrated one named FY2025–26:
-    // the rewrite kept FY2025–26 and dropped FY2021–24, the years FY2025 core
-    // income is judged against.
-    const merged = mergeHeldYears([rec("2025-03-31", "four-d", true, "new25.xml"), rec("2026-03-31", "four-d", true, "new26.xml")], held, true);
-    expect(years(merged.records)).toEqual(years(held));
-    expect(years(merged.kept)).toEqual(["2021-03-31", "2022-03-31", "2023-03-31", "2024-03-31"]);
+  it("keeps every held filing the run did not read", () => {
+    // The annual listing came back empty and the integrated one named FY2025–26
+    // under new archives: the rewrite kept FY2025–26 and dropped FY2021–24.
+    const fresh = [rec("2025-03-31", "https://b/INTEGRATED_25.xml"), rec("2026-03-31", "https://b/INTEGRATED_26.xml")];
+    const merged = mergeHeldFilings(fresh, held, true);
+    expect(years(merged.kept)).toEqual(years(held));
+    expect(merged.records).toHaveLength(8);
   });
 
-  it("keeps a listed year whose filing could not be read", () => {
-    const merged = mergeHeldYears([rec("2026-03-31")], held, true);
-    expect(years(merged.kept)).toContain("2025-03-31");
+  it("keeps a year's original filing when only its revision is listed", () => {
+    // The scorer reads each year's first filing, so dropping the original would
+    // move scoring onto the revised figures.
+    const original = rec("2025-03-31", "https://a/ANNUAL_2025.xml", "id-convention", true, "2025-05-02");
+    const revision = rec("2025-03-31", "https://b/REVISED_2025.xml", "id-convention", true, "2025-07-10");
+    const merged = mergeHeldFilings([revision], [original, revision], true);
+    expect(merged.records).toEqual([revision, original]);
   });
 
-  it("prefers a held full-year record to this run's record without a full-year context", () => {
-    const merged = mergeHeldYears([rec("2024-03-31", "none", true, "new24.xml")], held, true);
-    const fy24 = merged.records.filter((r) => r.fiscalYearEnd === "2024-03-31");
-    expect(fy24).toEqual([held[3]]);
+  it("keeps the held full-year record of a filing read now without one", () => {
+    const now = rec("2024-03-31", "https://b/ANNUAL_2024.xml", "none");
+    const merged = mergeHeldFilings([now], held, true);
+    expect(merged.records.filter((r) => r.fiscalYearEnd === "2024-03-31")).toEqual([held[3]]);
   });
 
-  it("keeps this run's record without a full-year context when the ledger held nothing better", () => {
-    const fresh = rec("2027-03-31", "none");
-    expect(mergeHeldYears([fresh], held, true).records).toContain(fresh);
+  it("lets a filing listed under a corrected year replace its misdated record", () => {
+    const misdated = rec("2024-12-31", "https://a/ANNUAL_X.xml");
+    const corrected = rec("2025-03-31", "https://b/ANNUAL_X.xml");
+    expect(mergeHeldFilings([corrected], [misdated], true).records).toEqual([corrected]);
   });
 
-  it("lets a year read again replace what was held, so a revised filing wins", () => {
-    const revised = held.map((r) => ({ ...r, xbrlUrl: `rev-${r.fiscalYearEnd}.xml` }));
-    const merged = mergeHeldYears(revised, held, true);
-    expect(merged.kept).toEqual([]);
-    expect(merged.records).toEqual(revised);
-  });
-
-  it("keeps no record on the other basis, so standalone years do not join a consolidated ledger", () => {
+  it("keeps no record on the other basis, so standalone filings do not join a consolidated ledger", () => {
     const standalone = held.map((r) => ({ ...r, consolidated: false }));
-    expect(mergeHeldYears([rec("2025-03-31")], standalone, true).kept).toEqual([]);
-    expect(mergeHeldYears([rec("2025-03-31", "four-d", false)], standalone, false).kept).toHaveLength(5);
+    expect(mergeHeldFilings([], standalone, true).kept).toEqual([]);
+    expect(mergeHeldFilings([], standalone, false).kept).toHaveLength(6);
   });
 });

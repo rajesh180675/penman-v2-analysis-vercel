@@ -26,7 +26,7 @@ import {
   type AnnualHeadline,
   type LenderBalanceSheet,
 } from "../../src/engine/filings/xbrlInstance";
-import { annualListingUrl, archiveName, curl, mergeHeldYears, INTEGRATED_REFERER, integratedListingUrl, isXbrl, listedFilings, recordsByArchiveName, RESULTS_REFERER, sleep, type NseIntegratedRow, type NseResultRow } from "./nse";
+import { annualListingUrl, archiveName, curl, mergeHeldFilings, INTEGRATED_REFERER, integratedListingUrl, isXbrl, listedFilings, recordsByArchiveName, RESULTS_REFERER, sleep, type NseIntegratedRow, type NseResultRow } from "./nse";
 
 const ROOT = resolve(fileURLToPath(new URL(".", import.meta.url)), "../..");
 const arg = (name: string) => process.argv.find((a) => a.startsWith(`--${name}=`))?.split("=")[1] ?? null;
@@ -141,10 +141,10 @@ for (const symbol of symbols) {
       ...(lenderBalanceSheet ? { lenderBalanceSheet } : {}),
     });
   }
-  // A year read nothing usable for keeps what the ledger held for it, on this
-  // ledger's basis, read again from the cached instance where there is one so
-  // every year comes from the same extractor.
-  const merged = mergeHeldYears(records, [...held.values()], hasConsolidated);
+  // A held filing this run did not read stays, on this ledger's basis, read
+  // again from its cached instance where there is one so every filing comes
+  // from the same extractor, unless today's extractor finds no full year in it.
+  const merged = mergeHeldFilings(records, [...held.values()], hasConsolidated);
   records.length = 0;
   let reread = 0;
   for (const record of merged.records) {
@@ -160,13 +160,17 @@ for (const symbol of symbols) {
     }
     const instance = parseXbrlInstance(xml);
     const { headline, method } = extractAnnualHeadline(instance, record.fiscalYearEnd);
+    if (method === "none" && record.extraction !== "none") {
+      records.push(record);
+      continue;
+    }
     const lenderBalanceSheet = extractLenderBalanceSheet(instance, record.fiscalYearEnd);
     const { lenderBalanceSheet: _held, ...rest } = record;
     records.push({ ...rest, extraction: method, headline, ...(lenderBalanceSheet ? { lenderBalanceSheet } : {}) });
     reread += 1;
   }
   if (merged.kept.length) {
-    console.log(`${symbol}: nothing usable read now for ${[...new Set(merged.kept.map((r) => r.fiscalYearEnd))].join(", ")}; kept the ${merged.kept.length} record(s) the ledger held (${reread} read again from the cached instance)`);
+    console.log(`${symbol}: kept ${merged.kept.length} filing(s) the ledger held and this run did not read in full (${[...new Set(merged.kept.map((r) => r.fiscalYearEnd))].join(", ")}; ${reread} read again from the cached instance)`);
   }
   records.sort((a, b) => a.fiscalYearEnd.localeCompare(b.fiscalYearEnd) || a.filingDate.localeCompare(b.filingDate));
   writeFileSync(ledger, JSON.stringify({ symbol, source: "NSE corporates-financial-results (Annual) and integrated-filing-results (March quarter), Consolidated", records }, null, 1) + "\n");
