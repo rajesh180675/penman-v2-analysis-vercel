@@ -31,53 +31,82 @@ Each finding is checked against the code and measured before it is fixed. Findin
 | | | **Insurer EV dating.** An insurer EV older than the run's anchor is now stated and cannot certify production-ready. LIC's FY2025 IEV (₹7,76,876 Cr) and VNB (₹10,011 Cr) were added from its 27 May 2025 results release, so LIC stays production-ready on its own year. |
 | | | **NBFC ECL fade.** The fade read the latest year with a Stage 3 ratio, however old, and assumed 0% coverage when it was blank. It now reads the anchor year only and falls back to that year's PCR. Cholamandalam's triangulated value moves +9.7%; the fade had been applied from FY2023 data. |
 | #575 | Bank reconciliation | A bank with no applicable check was "confirmed". It is now `insufficient-evidence`, which cannot clear the structural gate, as for industrials. Three confirmed checks reported a coverage share as their residual ratio (interest paid ÷ earned, CASA ÷ deposits, debt not broken out). That share fed the residual score that can withhold production-ready. They now report 0. |
+| #576 | Reverse DCF | The implied-growth solver returned its [−25%, 45%] bound as a solution: 12 of 23 industrial companies read "the market implies 45.00% growth", and negative owner earnings solved to 45%. It now returns null with the side ("above" or "below" every path searched). The signal reads that as the bound and the ledger as saturated. The price is brought back to the valuation date before solving. The implied ke carries each candidate value to the price date at that candidate ke, and scans for its crossing (a carried stake makes it non-monotonic). The stake comes off after discounting, and kw and ke are the base card's. Measured with a recorded-price probe, because the audit runs without a price (item 26). |
+| #578 | UI | A malformed URL hash threw before the app rendered; it now opens the Library. A company switch showed the previous company's price until the new quote arrived, and kept it if the quote failed; each quote is now held with its request. |
+| #579 | Market packs | The beta refresh wrote an empty pack dated 0000-00-00 when every fetch failed, and silently dropped companies whose fetch failed. It now leaves the pinned pack alone unless `--allow-partial` is passed. |
+| #580 | Structural reconciliation | The kw provenance check could not fail and, with no other gating check, confirmed reconciliation on its own; diagnostic checks decided the verdict when no gating check ran. Neither is now evidence: the verdict is insufficient evidence unless a gate failed. No library company moves. Six report-spec fixtures had reached "Economically plausible" on one diagnostic check, and now show the first rung. |
+| #581 | Accountability | A business sold or demerged ended the comparison only when an annual filing reported it. A year to date that files it first now ends it too. No score moves today. |
+| #582 | XBRL upload | An uploaded XBRL fact was read as filed. Filings state money in rupees, so a ₹1,000 crore line read as 10,000,000,000 crore. A fact in INR is now divided by 10^7. A fact in another currency is not read and counts as a parser error, and a fact with no unit is read as filed with a warning. |
+| #583 | Screener upload | A column header was dated 31 March whatever its month, so a December year-end was valued nine months early. A header is now dated at the end of its own month. |
+| #584 | Capitaline upload | Where two files of the same standard carry one line with different values, the archive's listing order picked the figure. Files are now merged in name order, and these conflicts are counted in the parse debug. No library zip is reordered and none has such a conflict; all 33 parity runs are unchanged. |
+| #585 | Run envelope | A run that failed at its transformation DAG kept a production-ready envelope, because the DAG is recorded after the last terminal stamp. The envelope is now stamped once, after the DAG. The stamp had also run twice on every terminal run, so each blocked library run counted its one terminal blocker twice; 11 blocking counts fall by one and nothing else moves. |
+| #586 | Anomaly flags | The terminal flags took every detector's latest-period flags, the RE anchor's among them, and then appended the RE anchor flags again, so one critical terminal-RE flag scored GUARDED instead of CAUTION. No decision reads that tier; the audit's anomaly keys do. Bharti Airtel and ITC each lose one duplicated entry. |
+| #587 | Market packs | The ERP and sovereign-spread pins (Damodaran, January 2026) reached the lint's 7-day lead on 2026-12-29, failing every PR. They are re-pinned from Damodaran's July 2026 file: 6.92% (4.20% + 2.72%) and 1.75%. No outcome moves; base values move −0.8% to +1.1%. |
+| #588 | Cost of capital | Three sites divided the book weights by \|NOA\|, so over a negative NOA they summed to −1 and kw was no blend of ke and kd. A negative NOA now takes the zero-NOA fallback at each site. Only Nestlé's 2018–2020 history moves: kw 7% (the floor) → ke, and those years' ReOI moves −0.8% to +1.6%. |
+| #589 | UI | The Forecast section's shift fields rebuilt their text from the shift on every keystroke, so a cleared field came back as "0" (no negative number could be typed into it) and 7 showed as 7.000000000000001. The field now keeps the reader's text. |
+| #590 | UI | An upload's ticker was refused only on an exact ticker match, but a case link resolves by ticker, name or folder, ignoring case and separators, library first: TATA-STEEL opened Tata Steel's case. Such a ticker is now refused, naming the company it would open. |
+| #591 | UI | With a share count set, the classic FI period table gave each row two per-share cells the header lacked, so every later column sat under the wrong heading. The header now carries them. |
+| #592 | UI | In an as-of view, Peers set the company's as-of run beside peers on their latest year at today's price. Each peer now runs as of the same date. |
+| #593 | Accountability | `scenario-bands` aggregated a company's band file from an earlier run when that company's run failed, under the new date's heading, and exited 0. Band files now record their date; the aggregate refuses any file not made for its date, names the companies and exits 1, as `run-all.ts` does. |
+| #594 | Filings | The annual fetcher rewrote `as-filed.json` from the listings, so an annual listing answered with `[]` dropped every year before FY2025. Held filings this run did not read now stay, matched by archive and year (one NTPC archive reports two years). A held full-year record outranks a re-read without one, and a basis change in either direction leaves the ledger as it was. |
+| #595 | Reverse DCF | The Monte Carlo reverse DCF priced FCFF against the equity price at ke. It now prices it against enterprise value per share at the valuation date, at the base card's kw, and no longer clamps a draw's rate to its explicit growth. A market-implied diagnostic: no value or rung moves. |
+| #596 | Valuation | EV/EBITDA left the minority interest out of the enterprise a consolidated EBITDA prices, and out of the peer-multiple equity. The classic dashboard's reverse DCF bridged its no-growth value, RNOA solver, advantage period and sensitivity table from NOA − NFO (CSE + MI), and its near-term growth summed each year's increment only. EPV and the Monte Carlo's history read years after a fallback anchor. |
+| #597 | Tests | No CI check ran a price-dependent model: the audit and parity harnesses run every company without a price. A new spec runs Asian Paints, M&M, Grasim and Tata Steel at their NSE close on 2026-12-24 and snapshots the reverse DCF, the Monte Carlo, EV/EBITDA, the margins of safety and the signal.
+| #598 | Rigor | `external-equity-bridge` confirmed the filed total equity against itself when no stockholders' equity line was filed, and `share-capital-face-value` confirmed capital ÷ face value against itself when that quotient was the share count. Both are skipped there. No library company reaches either branch.
 
 ## Queued, in order
 
 ### Wave 2: core valuation dating and capital cost
 
-Items 1 to 3 are in #576 (open). The probe behind its numbers runs each industrial company through the app's run with one recorded price, because the audit harness runs without a price and its reverse DCF is null for every company. That is itself a gap: no CI check sees a price-dependent model. Item 26 below covers it.
+Items 1 to 3 are fixed in #576. The probe behind its numbers runs each industrial company through the app's run with one recorded price, because the audit harness runs without a price and its reverse DCF is null for every company. That is itself a gap: no CI check sees a price-dependent model. Item 26 below covers it.
 
 The rules these break: values are dated at the valuation date, and a comparison with the price carries the value to the price's date (#448, #451, #452; `carryValueToPriceDate`). Every lens on a run also uses the kw its base card settled on (S-9.4C).
 
 1. **Reverse DCF prices today's market against valuation-date fundamentals.** `valuationCommandCenter/models.ts:82-93` passes the price-date price with anchor-date owner earnings, CSE and NOA to `helpers.ts:245-310`. The price must first be brought back to the valuation date, using the inverse of `carryValueToPriceDate` (helpers.ts:96) at the base card's ke and dividends. Test: a run whose price date is a year after the anchor implies the same growth as a run priced at the anchor at the carried value.
 2. **Reverse DCF uses `kwBase`, not the base card's kw.** The implied terminal ROIC and narrative space are solved at the pre-solve kw. Pass `baseCard.assumptions.kw` as the cash DCF and SOTP already do.
 3. **The implied-growth solver returns its bracket bounds as solutions.** `solvers.ts:223-249`. When the target lies outside the bracket, return null with the reason, not the bound.
-4. **The Monte Carlo reverse DCF discounts FCFF at ke with no equity bridge.** `valuationCommandCenter/builders.ts:191-201` passes `FCF_cash / Sales` margins and `keBase` as its "wacc", against the equity price per share. Either solve against enterprise value per share (price plus NFO and minority per share) at kw, or use equity flows at ke. It ships in the run output; no UI renders it yet.
-5. **EPV reads a different slice from the cash DCF.** `models.ts:122` passes `data`, the whole basis history, where the forecast and cash DCF use `valuationData`, the slice truncated at the anchor. First measure where the two differ (a run anchored before its latest filed year), then decide.
-6. **`reverseDCF.ts` near-term growth arithmetic and minority handling**, and **EV from price omits minority interest** in the EV/EBITDA cross-check. One PR with item 5.
-7. **The panic case is recorded as "stress"**, and **negative-NOA companies get inverted weights**. One small PR.
+4. ~~The Monte Carlo reverse DCF discounts FCFF at ke with no equity bridge~~ (#595). Follow-up: a path whose price is below its value at −5% terminal growth is dropped, and the percentiles are taken over the paths that converge, so a company that drops many (Infosys keeps 3,865 of 10,000) reports a median that leans upward. Reporting those paths as below the range, rather than dropping them, changes what the result means, and nothing renders it yet.
+5. ~~EPV reads a different slice from the cash DCF~~ (#596). Only Paytm and Vodafone Idea use a fallback anchor today, and their EPV is null, so no audited output moved. The Monte Carlo's history had the same gap and is fixed with it.
+6. ~~`reverseDCF.ts` near-term growth arithmetic and minority handling, and EV from price omits minority interest~~ (#596). Follow-ups: the classic panel's growth input is the median NOA growth of the last five years, which reads 97% for Nestlé (NOA ₹1,363 Cr to ₹5,845 Cr in two years) and makes near-term growth 6.6× the price; and the panel sets today's price against the latest filed year, the dating #576 fixed in the command center.
+7. ~~Negative-NOA companies get inverted weights~~ (#588). The kw floor at the gross G-Sec rate, while ke nets the default spread, is left as is: it binds today for NTPC and Power Grid, whose structural kw is the 7.27% floor, and a warning there would guard both runs' cost of capital. (The paired claim, that the panic case is recorded as "stress", was not reproduced: the scenario cards, the frozen snapshots and the accountability bands all key historical panic on its own. It is listed under "Reviewed and not changed".)
 
 ### Wave 3: structural gates that pass on identities
 
-8. **Structural reconciliation passes on checks that cannot fail.** `recast.ts:113` and `picking.ts:269` build residuals from a line and the same line re-derived; the kw consistency check compares kw with itself after the solve. Each check must compare two independently sourced figures, or be marked diagnostic so it does not gate. Before changing any gating check, grep each company's `expectations.json` and `scripts/__tests__/auditCompanyRun.spec.ts` for the outcome it pins.
-9. **A terminal RE flag can be counted twice** in the residual score.
-10. **A pipeline DAG failure leaves the previous envelope in place**, so a failed run shows the last good run's confidence.
+8. **Structural reconciliation passes on checks that cannot fail.** Every gating check in `evaluateReconciliationResiduals` was audited across 23 industrial companies (331 periods). Four test the recast against filed totals: the comprehensive-income, profit, operating-cost and OL-coverage bridges. The kw check is fixed in #580. The rest, ranked:
+   - The telecom and utility readiness checks never return "failed" (`reconciliationResiduals.ts:299, 350`), and two of their three opex clauses hold by construction. No library run reaches them: they run only on the `detected-telecom-unmodelled` and `detected-utility-unmodelled` scopes, which no parity dump carries. Queued until an upload needs them.
+   - ~~`recast-equity-side-vs-raw` cannot see an FO/OL misclassification~~: reviewed and not changed (see below).
+   - ~~`external-equity-bridge` is identically zero when "Total Stockholders' Equity" is absent~~ (#598): skipped there.
+   - ~~`recast-ta-vs-raw` compares filed with filed~~ (#598): it does, by design, and catches a misparsed total or subtotal. Its comment claimed it also sees a line falling into the OA plug, which neither side reads, and is corrected.
+   - ~~`share-capital-face-value` is identically zero in its fallback branch~~ (#598): the share count records when it is capital ÷ face value, and the tie-out is skipped there.
+
+   Before changing any gating check, grep each company's `expectations.json` and `scripts/__tests__/auditCompanyRun.spec.ts` for the outcome it pins.
+9. ~~A terminal RE flag can be counted twice~~ (#586).
+10. ~~A transformation-DAG failure leaves the envelope green~~ (#585).
 
 ### Wave 4: parsers
 
-11. **XBRL parser applies no unit scaling.** A filing in lakhs or millions is read as crore.
-12. **Screener parser drops the month** from period labels, so a December year-end is dated March.
-13. **Capitaline merge depends on file order** when two exports carry the same line.
+11. ~~XBRL parser applies no unit scaling~~ (#582).
+12. ~~Screener parser drops the month from period labels~~ (#583).
+13. ~~Capitaline merge depends on file order~~ (#584).
 
 ### Wave 5: UI
 
-14. `useLiveMarketData` keeps the previous company's price after a switch until the next quote, and one frame renders the old company's values.
-15. A malformed URL hash throws in `src/next/route.ts:43`.
-16. EconomicsSection shows ATO and FLEV as percentages; they are multiples.
-17. The ForecastSection number input loses intermediate input such as "0.".
-18. Upload ticker collision: two uploads with the same ticker overwrite each other.
-19. FinancialInstitutionReport shifts a column when a year is missing.
-20. Peers mixes as-of dates across rows without saying so.
+14. ~~`useLiveMarketData` keeps the previous company's price after a switch~~ (#578).
+15. ~~A malformed URL hash throws in `src/next/route.ts:43`~~ (#578).
+16. Not reproduced: EconomicsSection shows neither ATO nor FLEV, and every surface that does shows them as multiples (see "Reviewed and not changed").
+17. ~~The ForecastSection number input loses intermediate input~~ (#589).
+18. ~~Upload ticker collision~~ (#590). The defect was a ticker that resolves to another company by name or folder, not two uploads with one ticker.
+19. ~~FinancialInstitutionReport shifts a column~~ (#591). The shift came from a share count, not a missing year.
+20. ~~Peers mixes as-of dates across rows~~ (#592).
 
 ### Wave 6: accountability and scripts
 
-21. The demerger stop misses the year-to-date filing.
-22. `scenario-bands` reads stale files and exits 0.
-23. `fetch-nse-annual` drops history it already fetched.
-24. `refresh-beta-pack` can write an empty pack.
-25. Scripts date "today" in UTC, a day early in IST evenings.
-26. **The audit harness values every company without a market price**, so the reverse DCF, the price-dependent margins of safety and the Monte Carlo reverse DCF are never exercised by CI. Pin one dated price per company in the registry (attributed, with its date) and pass it through `fetchMarketSnapshot`, so these models are audited like the rest.
+21. ~~The demerger stop misses the year-to-date filing~~ (#581).
+22. ~~`scenario-bands` reads stale files and exits 0~~ (#593).
+23. ~~`fetch-nse-annual` drops history it already fetched~~ (#594). Follow-up from its review: `firstOfEach` (`accountability/snapshot.ts`) reads each year's earliest filing even when that filing has no full-year context, so an original without one shadows a usable revision. Measured on 2026-12-29: no ledger holds a filing without full-year figures (all 282 records are `id-convention` or `id-convention-undeclared`), so no year of the 276 company-years is shadowed. Left as is.
+24. ~~`refresh-beta-pack` can write an empty pack~~ (#579).
+25. ~~Scripts date "today" in UTC~~: reviewed and not changed (see below). Separately, `scripts/accountability/scenario-bands.ts` aggregated stale band files and exited 0 (item 22, #593), and `fetch-nse-annual` dropped held history (item 23, #594).
+26. ~~The audit harness values every company without a market price~~ (#597, in part). Four companies, one per equity-bridge path, now run at a pinned close in a unit shard. The other 19 industrial companies are still probed by hand. The audit itself stays priceless, because a pinned price there would move every outcome it certifies on each pack re-pin.
 
 ## Scorecard blockers that need sourced data or a new model
 
@@ -88,16 +117,22 @@ These keep the scorecard below 10. Engineering cannot close them by changing cod
 | Telecom has no subscriber or ARPU source | BHARTIARTL, IDEA | Sourced subscriber counts and ARPU from TRAI or company filings, by year, with attribution. |
 | No conglomerate model | ITC, LT, RELIANCE | A SOTP case per segment on its own template. The open SOTP input defects come first: Tata Steel's export segment is mislabelled, and six companies' own templates are inferred from the wrong words (L&T as "retail", Sun Pharma as "paint"). |
 | No sector model for a payments loss-maker | PAYTM | A loss-maker case with a sourced path to profitability. |
-| Tata Steel EV below net debt | TATASTEEL | The cyclical case is blocked by the published-value guard; it needs a mid-cycle margin the filings support. |
+| Tata Steel EV below net debt | TATASTEEL | Measured on 2026-12-29 from the case's derived inputs: today's sales of ₹2,18,543 Cr at the cycle's median margins give a mid-cycle EBITDA of ₹23,877 Cr (10.9%). After ₹3,543 Cr of tax and ₹15,962 Cr of capex (the 15-year median capex share, growth capex included), FCFF is ₹4,372 Cr. At kw 7.40% and g 2.25%, EV is ₹86,810 Cr, below the ₹94,034 Cr NFO, so the equity is −₹7,278 Cr and the guard is right to refuse. The same formula reproduces M&M's and UltraTech's credited values exactly. Closing this needs evidence that part of the capex is growth (disclosed capacity additions), not a looser guard. |
 | Bank and NBFC readiness guarded | HDFCBANK, ICICIBANK, KOTAKBANK, BAJFINANCE, MUTHOOTFIN, SHRIRAMFIN | Readiness needs two independent lens groups within 30%. HDFC Bank's are 53% apart, which the FI review traced to real economics: private-bank prices imply a ke about 2.5pp below CAPM. Each row's gap is to be measured. None is to be closed by widening the band. |
 | Reviewer-pack evidence | DMART, CHOLAFIN, GRASIM, PAYTM, RELIANCE, IDEA | A second independent valuation evidence group for each. |
 
 ## Reviewed and not changed
 
+- **"Scripts date today in UTC, a day early in IST evenings."** The window is wrong: a UTC date trails the Indian calendar date only from 00:00 to 05:29 IST, not in the evening. The app dates its runs in UTC too (`companyRun.ts`, `now.slice(0, 10)`), so dating only the scripts in IST would set them against the app. No look-ahead refusal follows, because an observation dated an IST day cannot exist before UTC reaches that day. The only effect is that a run started between midnight and 05:30 IST names its snapshot folder a day early. Left as is.
 - **"The DDM mixes two ROEs."** `coreModels.ts` `sustainableDDM` uses current earnings × (1 − g / stable ROE) × (1 + g) / (ke − g). That is Damodaran's stable-growth DDM. The stable ROE sets the payout that funds g, and current earnings are the base, so it is not a mix.
 - **"Bank moat and capital-allocation scorers use the sector-prior ke."** `moatScoring/bank.ts:25` resolves ke without the market packs. Neither scorer has a production caller, so no output uses that ke. Whoever wires them must pass the run's cost of capital.
 - **"`migrateEnvelope` has no production caller."** True: a schema bump drops stored envelopes instead of migrating them. Nothing renders the "synthetic-clean" sentinel a migration would produce, and #573 keeps the stored envelope when the incoming record has none. Wiring it waits until a reader needs migrated envelopes.
 
-## Open dated item
+- **"`recast-equity-side-vs-raw` cannot see an FO/OL misclassification."** True, and it is not that check's job. OL is the plug TL − FO and TL is TA − (CSE + MI), so CSE + MI + FO + OL is TA, and the check is filed TA against filed Total Equity and Liabilities: whether the balance sheet balances as parsed. A misclassification moves a line between FO and the OL plug, and `ol-coverage-bridge` sees it, because it sets the itemised OL lines against the plug. It gates wherever the export itemises OL.
+- **"The panic case is recorded as stress."** Not reproduced. `buildScenarioCards`, the frozen snapshot writer (`scripts/accountability/appSnapshot.ts:53`) and the accountability bands (`scenarioBands.ts:42`) each key `historical-panic` separately from `stress`.
+- **"EconomicsSection shows ATO and FLEV as percentages."** Not reproduced. The next UI's EconomicsSection shows neither. Peers (`PeersSection.tsx:129`) and ComparisonReport (`:435`) show both as multiples. The classic RatioReport benchmark label formats only ATO as a multiple, but no caller passes it FLEV.
 
-The ERP and sovereign default-spread pin lapses on 2027-01-05, and the pack lint fails every PR from 2026-12-29. Refreshing it needs Damodaran's January 2027 country risk table, which was not published as of 2026-12-27.
+## Dated items
+
+- **ERP and sovereign default spread.** #587 re-pinned both from Damodaran's July 2026 country risk table (`ctrypremJuly26.xlsx`, dated 2026-07-09): ERP 6.92% (4.20% mature + 2.72% country), default spread 1.75%. The pin lapses on 2027-07-09, and the pack lint fails every PR from 2027-07-02. Re-pin from the January 2027 table once it is published.
+- **G-Sec risk-free rate.** Pinned at 7.27% on 2026-12-24 with a 30-day window. The lint fails every PR from 2027-01-16, so it must be refreshed by then.
