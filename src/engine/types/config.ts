@@ -143,6 +143,8 @@ export interface EngineConfig {
   /** Terminal growth rate used by bank valuation DDM/Gordon and industrial TV. */
   terminal_growth_rate?: number | undefined;
   sector_template     ?: ValuationSectorTemplate | undefined;
+  /** "library" when sector_template is the library registry's declaration, not the user's choice. */
+  sector_template_source?: "library" | undefined;
   market_data_symbol  ?: string | undefined;
   market_data_instrument_key?: string | undefined;
   market_data_provider?: "manual" | "upstox-readonly" | "alphavantage" | "nse" | "yahoo" | "disabled" | undefined;

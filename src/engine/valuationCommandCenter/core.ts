@@ -179,7 +179,7 @@ export function runValuationStages(context: CoreBuildContext): ValuationStageOut
   const marketWarnings = marketData?.warnings ?? [];
   const orderedHistory = normalizeHistoricalSeries(marketData?.history?.points);
   const historySummary = orderedHistory.length ? summarizeHistoricalPrices(orderedHistory, marketPrice) : marketData?.history ?? null;
-  const { template: sectorTemplate, source: sectorTemplateSource } = resolveValuationSectorTemplate(valuationData, config.sector_template, config.company_type);
+  const { template: sectorTemplate, source: sectorTemplateSource } = resolveValuationSectorTemplate(valuationData, config.sector_template, config.company_type, config.sector_template_source);
   const horizon = FORECAST_HORIZON_YEARS;
 
   const diagnostics = computeCashFlowDiagnostics(
