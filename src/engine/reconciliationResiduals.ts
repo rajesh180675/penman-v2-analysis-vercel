@@ -447,7 +447,11 @@ export function evaluateReconciliationResiduals(params: {
 
     const shareCapital = period.shareCountInput?.shareCapital ?? null;
     const faceValue = period.shareCountInput?.faceValue ?? null;
-    const endPeriodShares = period.shareCountInput?.endPeriodShares ?? null;
+    // When no reported count was usable the count IS capital ÷ face value
+    // (picking.ts), and the tie-out would compare it with itself.
+    const endPeriodShares = period.shareCountInput?.endPeriodSharesFromCapital
+      ? null
+      : period.shareCountInput?.endPeriodShares ?? null;
     const capitalDerivedShares = shareCapital != null && faceValue != null && faceValue > 0
       ? shareCapital / faceValue
       : null;
@@ -622,7 +626,13 @@ export function evaluateReconciliationResiduals(params: {
     // external-equity-bridge: recast (CSE+MI) vs raw "Total Equity"
     // (promoted from PenmanNissimEngine.ts:341-342 separationScore input).
     const debug = period.recastDebug;
-    const rawTotalEquity = debug?.rawTotalEquity ?? null;
+    // With no "Total Stockholders' Equity" the recast sets CSE = Total Equity −
+    // MI (recast.ts), so CSE + MI is the filed total equity it would be
+    // compared with. The check is skipped there: it would confirm a total
+    // against itself. The trace records the line as picked, 0 when unmatched.
+    const stockholdersEquity = readTraceValue(period, "BS.TotalStockholdersEquity");
+    const cseFromTotalEquity = stockholdersEquity != null && !(stockholdersEquity > 0);
+    const rawTotalEquity = cseFromTotalEquity ? null : debug?.rawTotalEquity ?? null;
     const externalEquityResidual = rawTotalEquity != null && rawTotalEquity > 0
       ? (period.bs.CSE + period.bs.MI) - rawTotalEquity
       : null;
@@ -651,8 +661,9 @@ export function evaluateReconciliationResiduals(params: {
     // asset-side analog of ol-coverage-bridge — both sides come from distinct
     // raw lines, so it is genuinely non-tautological (the prior bs.TA-vs-raw-TA
     // form read the same cell twice and was identically 0). Diverges when a
-    // subtotal is misparsed/corrupted or an asset line silently lands in the
-    // OA_Other plug. Skip honestly when either subtotal is absent.
+    // filed total or subtotal is misparsed. Both sides are filed totals, so it
+    // cannot see an asset line landing in the OA_Other plug: neither reads the
+    // OA components. Skip honestly when either subtotal is absent.
     const rawCurrentAssets = debug?.rawCurrentAssets ?? null;
     const rawNonCurrentAssets = debug?.rawNonCurrentAssets ?? null;
     const reportedAssetComposition =

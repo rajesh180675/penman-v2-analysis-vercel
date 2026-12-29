@@ -28,6 +28,19 @@ describe("share capital for capital ÷ face value", () => {
     expect(input.shareCapital).toBe(216.39);
   });
 
+  it("says when the count is capital ÷ face value, because no reported count was usable", () => {
+    const derived = extractShareCountInput(period({ "Total Equity Capital(Ordinary)": 120, "Face Value of Subscribed Shares Fully Paid up": 10 }));
+    expect(derived.endPeriodShares).toBe(12);
+    expect(derived.endPeriodSharesFromCapital).toBe(true);
+    const reported = extractShareCountInput(period({
+      "Total Equity Capital(Ordinary)": 120,
+      "Face Value of Subscribed Shares Fully Paid up": 10,
+      "Number of Equity Shares - Subscribed Fully Paid up": 120000000,
+    }));
+    expect(reported.endPeriodShares).toBe(12);
+    expect(reported.endPeriodSharesFromCapital).toBe(false);
+  });
+
   it("falls back to share capital when no ordinary line is filed", () => {
     const input = extractShareCountInput(period({ "Share Capital": 120, "Face Value of Subscribed Shares Fully Paid up": 10 }));
     expect(input.shareCapital).toBe(120);

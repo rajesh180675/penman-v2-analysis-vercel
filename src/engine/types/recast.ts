@@ -324,4 +324,9 @@ export interface ShareCountInputSnapshot {
   weightedAverageDilutedSource: string;
   faceValue: number | null;
   shareCapital: number | null;
+  /**
+   * True when no reported count was usable, so endPeriodShares is Share
+   * Capital ÷ face value. Checking that quotient against itself proves nothing.
+   */
+  endPeriodSharesFromCapital?: boolean | undefined;
 }
