@@ -6,8 +6,8 @@
  * operating assets, as Nestlé India filed in 2018–2020) got weights that sum
  * to −1: an equity weight several times one against a negative debt weight,
  * and a kw that is no blend of ke and kd. The structural-weights guard still
- * passed. Book weights are undefined there, so each site takes the fallback
- * it already takes when NOA is zero.
+ * passed. Book weights are undefined there, so operations are charged ke
+ * alone, and every site that derives kw says the same (S-9.4C).
  */
 import { describe, expect, it } from "vitest";
 import { DEFAULT_CONFIG, type RecastPeriod } from "../types";
@@ -30,28 +30,35 @@ function period(period_end: string, noa: number): RecastPeriod {
 describe("capital weights on a negative-NOA balance sheet", () => {
   const previous = period("2024-03-31", -1200);
   const current = period("2025-03-31", -1356);
+  const config = { ...DEFAULT_CONFIG, company_type: "consumer" as const };
 
-  it("the resolver falls back to sector weights that sum to one, and says so", () => {
-    const result = resolveCostOfCapitalFromConfig({ config: { ...DEFAULT_CONFIG, company_type: "consumer" }, current, previous });
-    expect(result.weights.source).toBe("config-fallback");
-    expect(result.weights.equityWeight + result.weights.debtWeight).toBeCloseTo(1, 10);
-    expect(result.weights.equityWeight).toBeGreaterThan(0);
-    expect(result.weights.equityWeight).toBeLessThanOrEqual(1);
+  it("the resolver charges operations ke alone, and says why", () => {
+    const result = resolveCostOfCapitalFromConfig({ config, current, previous });
+    expect(result.weights.source).toBe("equity-only");
+    expect(result.weights.equityWeight).toBe(1);
+    expect(result.weights.debtWeight).toBe(0);
+    expect(result.kw).toBeCloseTo(Math.max(result.ke, result.riskFreeRate), 12);
     expect(result.guards.find((guard) => guard.guardId === "structural-weights")?.status).toBe("warned");
+    expect(result.warnings.some((warning) => /negative/i.test(warning))).toBe(true);
     expect(result.status).toBe("guarded");
-    // A blend of ke and kd, not the inverted 5.80 / −6.80 weighting.
-    expect(result.kw).toBeLessThanOrEqual(Math.max(result.ke, result.kdAfterTax) + 1e-12);
   });
 
-  it("deriveKwFromStructure takes ke, as it does at zero NOA", () => {
-    const ke = 0.12;
-    const rf = 0.0727;
-    expect(deriveKwFromStructure(current, previous, ke, rf, DEFAULT_CONFIG)).toBe(ke);
-    expect(deriveKwFromStructure(period("2025-03-31", 0), previous, ke, rf, DEFAULT_CONFIG)).toBe(ke);
+  it("deriveKwFromStructure gives the resolver's kw (S-9.4C)", () => {
+    const resolved = resolveCostOfCapitalFromConfig({ config, current, previous });
+    expect(deriveKwFromStructure(current, previous, resolved.ke, resolved.riskFreeRate, config)).toBeCloseTo(resolved.kw, 12);
   });
 
-  it("the PVRE draw moves kw one for one with ke, as it does at zero NOA", () => {
-    const base = { ke: 0.12, kw: 0.12 };
-    expect(structuralKwForKe(0.13, base, current)).toBeCloseTo(0.13, 12);
+  it("the PVRE draw moves kw one for one with ke, as re-resolving at that ke does", () => {
+    const resolved = resolveCostOfCapitalFromConfig({ config, current, previous });
+    const base = { ke: resolved.ke, kw: resolved.kw };
+    const shifted = resolved.ke + 0.01;
+    expect(structuralKwForKe(shifted, base, current)).toBeCloseTo(deriveKwFromStructure(current, previous, shifted, resolved.riskFreeRate, config), 12);
+  });
+
+  it("a negative-NOA balance sheet still relevers a bottom-up beta, at its net cash's D/E of zero", () => {
+    // Only the weights are undefined; the claims behind them still stand.
+    const resolved = resolveCostOfCapitalFromConfig({ config, current, previous });
+    expect(resolved.weights.equityClaims).toBe(7867);
+    expect(resolved.weights.netFinancialObligations).toBe(-9223);
   });
 });

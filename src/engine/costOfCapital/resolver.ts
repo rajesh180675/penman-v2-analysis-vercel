@@ -168,7 +168,19 @@ function resolveDebt(
 
 function capitalWeights(config: EngineConfig, current: RecastPeriod | null | undefined): CapitalStructureWeights {
   // Book weights need a positive operating base. Over a negative NOA the two
-  // weights sum to −1, and kw is no blend of ke and kd.
+  // weights sum to −1, and kw is no blend of ke and kd, so operations are
+  // charged ke alone. deriveKwFromStructure and the PVRE draw do the same.
+  if (current && current.bs.NOA < 0 && Number.isFinite(current.bs.CSE + current.bs.MI) && Number.isFinite(current.bs.NFO)) {
+    return {
+      period: current.period_end,
+      equityClaims: current.bs.CSE + current.bs.MI,
+      netFinancialObligations: current.bs.NFO,
+      operatingAssetBase: current.bs.NOA,
+      equityWeight: 1,
+      debtWeight: 0,
+      source: "equity-only",
+    };
+  }
   const noa = current ? current.bs.NOA : 0;
   if (current && noa > 0 && Number.isFinite(current.bs.CSE + current.bs.MI) && Number.isFinite(current.bs.NFO)) {
     return {
@@ -228,7 +240,9 @@ export function resolveCostOfCapital(input: ResolveCostOfCapitalInput): CostOfCa
       observed: weights.operatingAssetBase,
       summary: weights.source === "structural"
         ? "Capital weights are derived from the selected balance sheet."
-        : "Capital weights use a configuration/sector fallback.",
+        : weights.source === "equity-only"
+          ? "Net operating assets are negative, so operations are charged ke alone."
+          : "Capital weights use a configuration/sector fallback.",
     },
     {
       guardId: "kw-plausibility",
@@ -240,7 +254,11 @@ export function resolveCostOfCapital(input: ResolveCostOfCapitalInput): CostOfCa
   const warnings = [
     ...equity.warnings,
     ...debt.warnings,
-    ...(weights.source === "structural" ? [] : ["Structural capital weights unavailable; kw is guarded."]),
+    ...(weights.source === "structural"
+      ? []
+      : weights.source === "equity-only"
+        ? ["Net operating assets are negative, so book capital weights are undefined; kw is ke."]
+        : ["Structural capital weights unavailable; kw is guarded."]),
   ];
   const status = guards.some((guard) => guard.status === "failed")
     ? "blocked"
@@ -385,7 +403,9 @@ export function resolveCostOfCapitalFromConfig(input: {
   // derived from the same selected-period balance sheet the weights come from
   // rather than passed in separately and risking a mismatch.
   const structural = capitalWeights(input.config, input.current);
-  const targetDebtToEquity = structural.source === "structural"
+  // The balance sheet's claims stand for a negative NOA too (its net cash
+  // relevers at D/E 0); only its weights are undefined.
+  const targetDebtToEquity = (structural.source === "structural" || structural.source === "equity-only")
     && structural.equityClaims != null && structural.equityClaims > 0
     && structural.netFinancialObligations != null
     ? Math.max(0, structural.netFinancialObligations / structural.equityClaims)
