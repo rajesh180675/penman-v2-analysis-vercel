@@ -100,7 +100,7 @@ export default function ReverseDCFPanel({ reverseDCF }: Props) {
 
       {/* Price Decomposition Bar */}
       <div>
-        <p className="text-xs text-slate-500 mb-1">Price Decomposition (${r.marketPrice.toFixed(2)})</p>
+        <p className="text-xs text-slate-500 mb-1">Price Decomposition (₹{r.marketPrice.toFixed(2)})</p>
         <div className="flex h-5 rounded overflow-hidden text-[10px] font-medium">
           <div className="bg-slate-600 flex items-center justify-center text-slate-800 dark:text-slate-200" style={{ width: `${decomp.noGrowthPct * 100}%` }}>
             {(decomp.noGrowthPct * 100).toFixed(0)}%

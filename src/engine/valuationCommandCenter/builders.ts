@@ -190,8 +190,11 @@ export function buildClassAModels(
 
   // reverseDcfMonteCarlo: implied terminal growth distribution
   const revenuePerShare = shares && shares > 0 ? latest.is.Sales / shares : null;
-  const historicalMargins = data.map((p) => p.is.Sales > 0 ? p.cf.FCF_cash / p.is.Sales : 0).filter(Number.isFinite);
-  const historicalGrowths = data.slice(1).map((p, i) => data[i]!.is.Sales > 0 ? (p.is.Sales - data[i]!.is.Sales) / data[i]!.is.Sales : 0).filter(Number.isFinite);
+  // Its history stops at the anchor it grows from: a later year the valuation
+  // stepped back from (a contaminated latest year) is not one it reads.
+  const history = data.filter((p) => p.period_end <= latest.period_end);
+  const historicalMargins = history.map((p) => p.is.Sales > 0 ? p.cf.FCF_cash / p.is.Sales : 0).filter(Number.isFinite);
+  const historicalGrowths = history.slice(1).map((p, i) => history[i]!.is.Sales > 0 ? (p.is.Sales - history[i]!.is.Sales) / history[i]!.is.Sales : 0).filter(Number.isFinite);
   const meanMargin = historicalMargins.length ? historicalMargins.reduce((a, b) => a + b, 0) / historicalMargins.length : 0.10;
   const meanGrowth = historicalGrowths.length ? historicalGrowths.reduce((a, b) => a + b, 0) / historicalGrowths.length : 0.08;
   const sigmaMargin = historicalMargins.length > 1 ? Math.sqrt(historicalMargins.reduce((s, v) => s + (v - meanMargin) ** 2, 0) / (historicalMargins.length - 1)) : 0.03;

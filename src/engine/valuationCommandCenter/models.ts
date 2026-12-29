@@ -127,7 +127,7 @@ export function runValuationModels(input: ValuationModelsInput) {
 
   const evEbitda = computeEvEbitdaCrossCheck(latest, config.ev_ebitda_peers ?? []);
   const evEbitdaWithMarket = marketPrice != null && shares != null && shares > 0
-    ? updateEvEbitdaWithMarketPrice(evEbitda, priceOnValuationShares! * shares - carvedStake, latest.bs.NFO)
+    ? updateEvEbitdaWithMarketPrice(evEbitda, priceOnValuationShares! * shares - carvedStake, latest.bs.NFO, latest.bs.MI)
     : evEbitda;
 
   // The Monte Carlo prices FCFF, so against the enterprise at the valuation
@@ -154,7 +154,10 @@ export function runValuationModels(input: ValuationModelsInput) {
   // EPV is spread over today's count and not carried: a no-growth value that
   // pays out all it earns (d = ke·V) is, by its own assumptions, the same at
   // the price's date.
-  const epvResult = computeEPV([...data], shareBasis.valuationConfig, { macroPack, betaPack, analysisAsOf });
+  // It reads the periods up to the anchor, as the forecast and cash DCF do: its
+  // normalised earnings, kw and net-debt bridge are the anchor's, not those of
+  // a later year the valuation stepped back from.
+  const epvResult = computeEPV([...valuationData], shareBasis.valuationConfig, { macroPack, betaPack, analysisAsOf });
   const epvAtPrice = epvResult?.epvPerShare != null ? epvResult.epvPerShare / (shareCountChange ?? 1) : null;
   const epv = epvResult
     ? { ...epvResult, marginOfSafety: marketPrice != null && marketPrice > 0 && epvAtPrice != null ? (epvAtPrice - marketPrice) / marketPrice : null }

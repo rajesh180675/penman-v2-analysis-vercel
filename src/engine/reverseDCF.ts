@@ -107,6 +107,11 @@ export function computeReverseDCF(
   if (noa == null || !Number.isFinite(noa) || noa <= 0) return null;
   if (cse == null || !Number.isFinite(cse) || cse <= 0) return null;
   if (!Number.isFinite(nfo)) return null;
+  // NOA carries the minority's share (NOA = CSE + NFO + MI), so an operating
+  // value reaches the common shareholders only after net debt and the
+  // minority claim, as CSE + PV(ReOI) does in the growth and fade solvers.
+  const mi = Number.isFinite(latest.bs?.MI) ? latest.bs.MI : 0;
+  const claims = nfo + mi;
 
   // S-9.4C: operating residual income (ReOI on NOA) must be charged at the
   // structural cost of OPERATIONS (kw = the reformulated-balance-sheet WACC),
@@ -142,10 +147,10 @@ export function computeReverseDCF(
   const sustainableGrowth = rnoa * (1 - payout);
 
   // ── No-growth value (EPV) ──
-  // V_no_growth = NOA + ReOI/r - NFO (equity value if no growth, no fade)
+  // V_no_growth = NOA + ReOI/r - NFO - MI (equity value if no growth, no fade)
   const reoi = (rnoa - r) * noa;
   const epvFirm = noa + (reoi > 0 ? reoi / r : reoi / r);
-  const epvEquity = epvFirm - nfo;
+  const epvEquity = epvFirm - claims;
   const epvPerShare = epvEquity / sharesOutstanding;
 
   // ── Implied growth rate ──
@@ -157,7 +162,7 @@ export function computeReverseDCF(
 
   // ── Implied RNOA ──
   // At historical growth and current ω, what RNOA justifies the price?
-  const impliedRNOA = solveForRNOA(equityValue, noa, r, omega, historicalGrowth, nfo, sharesOutstanding);
+  const impliedRNOA = solveForRNOA(equityValue, noa, r, omega, historicalGrowth, claims, sharesOutstanding);
 
   // ── Implied fade ──
   // At current RNOA and historical growth, what ω justifies the price?
@@ -165,7 +170,7 @@ export function computeReverseDCF(
 
   // ── Implied CAP (competitive advantage period) ──
   // How many years must abnormal returns persist to justify price?
-  const impliedCAP = computeImpliedCAP(equityValue, noa, rnoa, r, historicalGrowth, nfo);
+  const impliedCAP = computeImpliedCAP(equityValue, noa, rnoa, r, historicalGrowth, claims);
 
   // ── Gap analysis ──
   const growthGap = impliedGrowth - historicalGrowth;
@@ -214,11 +219,11 @@ export function computeReverseDCF(
 
   // ── Sensitivity table ──
   const sensitivity = {
-    priceAt10PctGrowth: computeFairValue(noa, rnoa, r, omega, 0.10, nfo, sharesOutstanding),
-    priceAt15PctGrowth: computeFairValue(noa, rnoa, r, omega, 0.15, nfo, sharesOutstanding),
-    priceAt20PctGrowth: computeFairValue(noa, rnoa, r, omega, 0.20, nfo, sharesOutstanding),
-    priceAtHistoricalGrowth: computeFairValue(noa, rnoa, r, omega, historicalGrowth, nfo, sharesOutstanding),
-    priceAtZeroGrowth: computeFairValue(noa, rnoa, r, omega, 0, nfo, sharesOutstanding),
+    priceAt10PctGrowth: computeFairValue(noa, rnoa, r, omega, 0.10, claims, sharesOutstanding),
+    priceAt15PctGrowth: computeFairValue(noa, rnoa, r, omega, 0.15, claims, sharesOutstanding),
+    priceAt20PctGrowth: computeFairValue(noa, rnoa, r, omega, 0.20, claims, sharesOutstanding),
+    priceAtHistoricalGrowth: computeFairValue(noa, rnoa, r, omega, historicalGrowth, claims, sharesOutstanding),
+    priceAtZeroGrowth: computeFairValue(noa, rnoa, r, omega, 0, claims, sharesOutstanding),
   };
 
   // ── Narrative ──
@@ -269,19 +274,20 @@ function solveForGrowth(
 }
 
 /**
- * Solve for implied RNOA using bisection.
+ * Solve for implied RNOA using bisection. `claims` is net debt plus the
+ * minority claim, so NOA − claims is the common equity's book value.
  */
 function solveForRNOA(
   targetEquity: number, noa: number, r: number,
-  omega: number, g: number, nfo: number, _shares: number,
+  omega: number, g: number, claims: number, _shares: number,
 ): number {
   let lo = -0.10, hi = 0.80;
 
   for (let iter = 0; iter < 50; iter++) {
     const mid = (lo + hi) / 2;
     const reoi = (mid - r) * noa;
-    const cse = noa - nfo;
-    const modelV = riModelValue(cse, reoi, r, omega, g, nfo);
+    const cse = noa - claims;
+    const modelV = riModelValue(cse, reoi, r, omega, g, claims);
     if (modelV < targetEquity) lo = mid;
     else hi = mid;
     if (Math.abs(hi - lo) < 0.0001) break;
@@ -323,15 +329,16 @@ function riModelValue(
 }
 
 /**
- * Compute fair value per share at given parameters.
+ * Compute fair value per share at given parameters. `claims` is net debt plus
+ * the minority claim.
  */
 function computeFairValue(
   noa: number, rnoa: number, r: number, omega: number,
-  g: number, nfo: number, shares: number,
+  g: number, claims: number, shares: number,
 ): number {
   const reoi = (rnoa - r) * noa;
-  const cse = noa - nfo;
-  const equity = riModelValue(cse, reoi, r, omega, g, nfo);
+  const cse = noa - claims;
+  const equity = riModelValue(cse, reoi, r, omega, g, claims);
   return shares > 0 ? equity / shares : 0;
 }
 
@@ -341,12 +348,12 @@ function computeFairValue(
  */
 function computeImpliedCAP(
   targetEquity: number, noa: number, rnoa: number,
-  r: number, g: number, nfo: number,
+  r: number, g: number, claims: number,
 ): number {
   const reoi = (rnoa - r) * noa;
   if (reoi <= 0) return 0; // no competitive advantage if RNOA < r
 
-  const cse = noa - nfo;
+  const cse = noa - claims;
   let cumValue = cse;
   let currentReOI = reoi;
 
@@ -359,20 +366,26 @@ function computeImpliedCAP(
 }
 
 /**
- * Value from near-term growth (explicit forecast period).
+ * Value of the growth in the first `years` years: ReOI grows at g for those
+ * years and then holds at the level it reached, less the no-growth value of
+ * ReOI held at today's level (ReOI / r). What growth adds after that is the
+ * long-term part.
+ *
+ * Year t's ReOI is ReOI0 × (1+g)^t, so its excess over no growth is
+ * ReOI0 × ((1+g)^t − 1). This used to add only the year's own increment,
+ * ReOI_{t−1} × g, which drops what earlier years' growth still earns in year t,
+ * and it stopped at the horizon, so the level reached was worth nothing after.
  */
 function computeNearTermGrowthValue(
   noa: number, rnoa: number, r: number, g: number, years: number,
 ): number {
   const reoi = (rnoa - r) * noa;
   let value = 0;
-  let currentReOI = reoi;
-
   for (let t = 1; t <= years; t++) {
-    const growthIncrement = currentReOI * g; // incremental ReOI from growth
-    currentReOI *= (1 + g);
-    value += growthIncrement / Math.pow(1 + r, t);
+    value += (reoi * (Math.pow(1 + g, t) - 1)) / Math.pow(1 + r, t);
   }
+  // The level reached in the last year is held as a perpetuity from the next.
+  value += (reoi * (Math.pow(1 + g, years) - 1)) / r / Math.pow(1 + r, years);
   return value;
 }
 

@@ -10,6 +10,7 @@ import * as modelsModule from "../models";
 import * as buildersModule from "../builders";
 import { industrialPriceAtValuationDate } from "../helpers";
 import { buildValuationCommandCenter } from "../core";
+import { computeEPV } from "../../grahamDoddEPV";
 
 // Asian Paints with a market price, so every price-dependent model is valued.
 const FOLDER = "Asian Paints";
@@ -84,6 +85,31 @@ describe("valuation models stage", () => {
     const latest = data[data.length - 1]!;
     const none = buildersModule.buildClassAModels([...data], CONFIG, latest, 10, -5, 0.11);
     expect(none.reverseDcfMonteCarloResult).toBeNull();
+  });
+
+  it("values EPV on the periods up to the anchor, as the cash DCF is", () => {
+    // A run whose anchor stepped back from a contaminated latest year. EPV read
+    // every filed year, so its median earnings, kw and net-debt bridge took in
+    // the year the valuation stepped back from.
+    const spy = vi.spyOn(modelsModule, "runValuationModels");
+    buildValuationCommandCenter({ data, config: CONFIG, ...ACTIVE_MARKET_PACKS, analysisAsOf: "2026-10-30" });
+    const input = spy.mock.calls[0]![0];
+    spy.mockRestore();
+    const anchored = input.valuationData.slice(0, -1);
+    const models = modelsModule.runValuationModels({ ...input, valuationData: anchored, latest: anchored[anchored.length - 1]! });
+    const packs = { macroPack: input.macroPack, betaPack: input.betaPack, analysisAsOf: input.analysisAsOf };
+    const onAnchor = computeEPV([...anchored], input.shareBasis.valuationConfig, packs)!;
+    const onEveryYear = computeEPV([...input.data], input.shareBasis.valuationConfig, packs)!;
+    expect(onAnchor.epvPerShare).not.toBe(onEveryYear.epvPerShare);
+    expect(models.epv?.epvPerShare).toBe(onAnchor.epvPerShare);
+  });
+
+  it("draws the Monte Carlo's history from the periods up to the anchor", () => {
+    const anchor = data[data.length - 2]!;
+    const upToAnchor = buildersModule.buildClassAModels(data.slice(0, -1), CONFIG, anchor, 10, 2000, 0.11);
+    const everyYear = buildersModule.buildClassAModels([...data], CONFIG, anchor, 10, 2000, 0.11);
+    expect(upToAnchor.reverseDcfMonteCarloResult).not.toBeNull();
+    expect(everyYear.reverseDcfMonteCarloResult).toEqual(upToAnchor.reverseDcfMonteCarloResult);
   });
 
   it("values each card at the ke its forecast case was built on, not the stage's", () => {
