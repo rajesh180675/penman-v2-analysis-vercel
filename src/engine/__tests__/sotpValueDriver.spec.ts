@@ -101,7 +101,7 @@ describe("SOTP applies the value-driver reinvestment haircut on next-year flow",
     expect(thin.segments[0]!.segmentValue).toBeCloseTo(100 / 0.13, 9);
   });
 
-  it("credits growth only where it adds value, so a segment earning more is never worth less", () => {
+  it("credits growth only where it is worth more than none, so a segment earning more is never worth less", () => {
     // kw 0.13, g 0.04, NOA 500. Just above g (RONIC 4.2%, NOPAT 21) the growth
     // form leaves 21·(1 − 0.04/0.042)·1.04/0.09 = 11.56; just below g (RONIC
     // 3.8%, NOPAT 19) the no-growth value is 19/0.13 = 146.15. The segment

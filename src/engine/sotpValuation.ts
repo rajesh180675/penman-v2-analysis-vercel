@@ -161,7 +161,11 @@ export function buildSOTPValuation(
     const denom = segmentKw - g;
     // The segment is worth the better of growing at g and not growing: the
     // value-driver form at g, or at g = 0, which is NOPAT/kw. Growth is credited
-    // only where it adds value. The growth form alone was taken whenever
+    // where it is worth more than not growing. Because the growth form takes
+    // next year's flow, NOPAT·(1+g), that break-even sits a little below kw:
+    // RONIC 11.97% at kw 13% and g 4%. Taking the growth form only above kw
+    // would put a (1+g) jump at kw; the better-of rule has none, so the value
+    // rises continuously with RONIC. The growth form alone was taken whenever
     // RONIC > g, and the no-growth value below g, so the value fell to nothing
     // as RONIC came down to g and jumped back to NOPAT/kw beneath it: a segment
     // earning less was worth more. Grasim's cement (RONIC 4.47% against g 4%)
