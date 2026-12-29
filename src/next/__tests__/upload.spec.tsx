@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { LegacyAnalysisRunExecutionResult } from "../../engine/analysisRun";
 import type { RawPeriodData } from "../../engine/types";
-import type { LibraryCompany } from "../../components/data-entry/companyRegistry";
+import { findLibraryCompany, type LibraryCompany } from "../../components/data-entry/companyRegistry";
 import { CompanyRunCache, loadCompanyRun, type CompanyRunDependencies } from "../companyRun";
 import { LibraryPage } from "../LibraryPage";
 import { uploadedCompany, validateUpload } from "../UploadPanel";
@@ -42,6 +42,21 @@ describe("upload validation", () => {
 
   it("refuses a ticker that would shadow a library company", () => {
     expect(validateUpload({ ...draft, ticker: "tcs" }, [tcs])).toEqual(["TCS is already in the library; use another ticker."]);
+  });
+
+  it("refuses a ticker that a case link would resolve to another company by name or folder", () => {
+    // Case links resolve by ticker, name or folder, ignoring case and - or _,
+    // library first: TATA-STEEL opened Tata Steel's case, not the upload's.
+    const tataSteel: LibraryCompany = { folder: "Tata Steel", name: "Tata Steel", ticker: "TATASTEEL", sector: "Metals", type: "cyclical", description: "", emoji: "" };
+    expect(validateUpload({ ...draft, ticker: "tata-steel" }, [tcs, tataSteel])).toEqual([
+      "TATA-STEEL would open Tata Steel (TATASTEEL) in the library; use another ticker.",
+    ]);
+    // The same holds for this session's earlier uploads, which are in the list.
+    const acme = uploadedCompany(draft);
+    expect(validateUpload({ ...draft, ticker: "ACME-LTD" }, [tcs, acme])).toEqual([
+      "ACME-LTD would open Acme Ltd (ACME) in the library; use another ticker.",
+    ]);
+    expect(findLibraryCompany([tcs, tataSteel], "TATA-STEEL")?.ticker).toBe("TATASTEEL");
   });
 });
 
