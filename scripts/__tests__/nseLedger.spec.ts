@@ -55,6 +55,19 @@ describe("mergeHeldFilings", () => {
     expect(mergeHeldFilings([corrected], [misdated], true).records).toEqual([corrected]);
   });
 
+  it("does not swap a filing listed under a corrected year back to its misdated record", () => {
+    const misdated = rec("2024-12-31", "https://a/ANNUAL_X.xml");
+    const corrected = rec("2025-03-31", "https://b/ANNUAL_X.xml", "none");
+    expect(mergeHeldFilings([corrected], [misdated], true).records).toEqual([corrected]);
+  });
+
+  it("does not keep a held filing without a full year beside a usable record for its year", () => {
+    // It was filed first, so it would shadow the usable record as the year's first filing.
+    const empty = rec("2025-03-31", "https://a/ANNUAL_2025.xml", "none", true, "2025-05-02");
+    const usableNow = rec("2025-03-31", "https://b/INTEGRATED_2025.xml", "id-convention", true, "2025-05-03");
+    expect(mergeHeldFilings([usableNow], [empty], true).records).toEqual([usableNow]);
+  });
+
   it("keeps no record on the other basis, so standalone filings do not join a consolidated ledger", () => {
     const standalone = held.map((r) => ({ ...r, consolidated: false }));
     expect(mergeHeldFilings([], standalone, true).kept).toEqual([]);

@@ -34,6 +34,8 @@ const symbols = (arg("symbols") ?? "").split(",").map((s) => s.trim()).filter(Bo
 const delayMs = Number(arg("delay-ms") ?? 1500);
 /** Rewrite a consolidated ledger on the standalone basis when the listings now offer only that (a company that sold its last subsidiary). */
 const acceptStandalone = process.argv.includes("--accept-standalone");
+/** Rewrite the ledger from the listings alone, dropping held filings this run did not read (a withdrawn or misattributed filing). */
+const dropUnlisted = process.argv.includes("--drop-unlisted");
 if (!symbols.length) throw new Error("--symbols=ITC,TCS is required");
 
 export interface AsFiledRecord {
@@ -144,7 +146,7 @@ for (const symbol of symbols) {
   // A held filing this run did not read stays, on this ledger's basis, read
   // again from its cached instance where there is one so every filing comes
   // from the same extractor, unless today's extractor finds no full year in it.
-  const merged = mergeHeldFilings(records, [...held.values()], hasConsolidated);
+  const merged = dropUnlisted ? { records: [...records], kept: [] } : mergeHeldFilings(records, [...held.values()], hasConsolidated);
   records.length = 0;
   let reread = 0;
   for (const record of merged.records) {
@@ -170,7 +172,8 @@ for (const symbol of symbols) {
     reread += 1;
   }
   if (merged.kept.length) {
-    console.log(`${symbol}: kept ${merged.kept.length} filing(s) the ledger held and this run did not read in full (${[...new Set(merged.kept.map((r) => r.fiscalYearEnd))].join(", ")}; ${reread} read again from the cached instance)`);
+    console.log(`${symbol}: kept ${merged.kept.length} filing(s) the ledger held and this run did not read in full (${reread} read again from the cached instance; --drop-unlisted drops them):`);
+    for (const record of merged.kept) console.log(`  ${record.fiscalYearEnd} ${archiveName(record.xbrlUrl)} filed ${record.filingDate}`);
   }
   records.sort((a, b) => a.fiscalYearEnd.localeCompare(b.fiscalYearEnd) || a.filingDate.localeCompare(b.filingDate));
   writeFileSync(ledger, JSON.stringify({ symbol, source: "NSE corporates-financial-results (Annual) and integrated-filing-results (March quarter), Consolidated", records }, null, 1) + "\n");

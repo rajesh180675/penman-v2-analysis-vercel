@@ -94,9 +94,12 @@ export function recordsByArchiveName<T extends { readonly xbrlUrl: string }>(rec
  * revision is listed (the scorer reads each year's first filing), and a filing
  * listed under a corrected year replaces its misdated record. A filing read
  * now without a full-year context keeps the held full-year record of the same
- * filing. Only held records on the ledger's basis are kept.
+ * filing for the same year (a filing listed under a corrected year is not
+ * swapped back to its old one). A held filing without a full-year context is
+ * not kept beside a usable record for its year, which it would shadow as the
+ * year's first filing. Only held records on the ledger's basis are kept.
  */
-export function mergeHeldFilings<T extends { readonly xbrlUrl: string; readonly consolidated: boolean; readonly extraction: string }>(
+export function mergeHeldFilings<T extends { readonly xbrlUrl: string; readonly fiscalYearEnd: string; readonly consolidated: boolean; readonly extraction: string }>(
   fresh: readonly T[],
   held: readonly T[],
   consolidated: boolean,
@@ -107,14 +110,16 @@ export function mergeHeldFilings<T extends { readonly xbrlUrl: string; readonly 
   const kept: T[] = [];
   const records = fresh.map((record) => {
     const previous = heldByArchive.get(archiveName(record.xbrlUrl));
-    if (!usable(record) && previous && usable(previous) && previous !== record) {
+    if (!usable(record) && previous && usable(previous) && previous !== record && previous.fiscalYearEnd === record.fiscalYearEnd) {
       kept.push(previous);
       return previous;
     }
     return record;
   });
+  const usableYears = new Set(records.filter(usable).map((r) => r.fiscalYearEnd));
   for (const [archive, record] of heldByArchive) {
     if (read.has(archive)) continue;
+    if (!usable(record) && usableYears.has(record.fiscalYearEnd)) continue;
     kept.push(record);
     records.push(record);
   }
