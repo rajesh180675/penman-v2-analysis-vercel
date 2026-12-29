@@ -83,6 +83,61 @@ export function recordsByArchiveName<T extends { readonly xbrlUrl: string }>(rec
   return new Map(records.map((record) => [archiveName(record.xbrlUrl), record]));
 }
 
+/**
+ * A filing in a ledger: its archive and the year it reports. One archive can
+ * report two years (NTPC's 2018 filing is recorded for FY2017 and FY2018).
+ */
+export function filingKey(record: { readonly xbrlUrl: string; readonly fiscalYearEnd: string }): string {
+  return `${archiveName(record.xbrlUrl)}|${record.fiscalYearEnd}`;
+}
+
+/**
+ * The ledger a rewrite writes: this run's records, plus every held filing this
+ * run did not read. A fetcher rewrites its ledger from the listings, and NSE
+ * answers an endpoint it has stopped serving for a symbol with an empty
+ * listing, not an error: with the annual listing empty and the integrated one
+ * naming FY2025 on, the rewrite kept FY2025 on and dropped every year before.
+ * A filing on record does not stop being filed, so filings are matched by
+ * archive and year (filingKey): a year's original filing stays when only its
+ * revision is listed (the scorer reads each year's first filing), and a filing
+ * read now without a full-year context keeps its held full-year record. A held
+ * filing without a full-year context is not kept beside a usable record for
+ * its year, which it would shadow as the year's first filing. Only held
+ * records on the ledger's basis are kept.
+ */
+export function mergeHeldFilings<T extends { readonly xbrlUrl: string; readonly fiscalYearEnd: string; readonly consolidated: boolean; readonly extraction: string }>(
+  fresh: readonly T[],
+  held: readonly T[],
+  consolidated: boolean,
+): { readonly records: T[]; readonly kept: T[] } {
+  const usable = (record: T) => record.extraction !== "none";
+  const heldByKey = new Map(held.filter((r) => r.consolidated === consolidated).map((r) => [filingKey(r), r] as const));
+  // One filing can come back from both listings: it is written once, from the
+  // copy with a full year where the two differ.
+  const byKey = new Map<string, T>();
+  for (const record of fresh) {
+    const other = byKey.get(filingKey(record));
+    if (!other || (!usable(other) && usable(record))) byKey.set(filingKey(record), record);
+  }
+  const kept: T[] = [];
+  const records = [...byKey.entries()].map(([key, record]) => {
+    const previous = heldByKey.get(key);
+    if (!usable(record) && previous && usable(previous) && previous !== record) {
+      kept.push(previous);
+      return previous;
+    }
+    return record;
+  });
+  const usableYears = new Set(records.filter(usable).map((r) => r.fiscalYearEnd));
+  for (const [key, record] of heldByKey) {
+    if (byKey.has(key)) continue;
+    if (!usable(record) && usableYears.has(record.fiscalYearEnd)) continue;
+    kept.push(record);
+    records.push(record);
+  }
+  return { records, kept };
+}
+
 /** A row of the annual results listing. */
 export interface NseResultRow {
   symbol: string;

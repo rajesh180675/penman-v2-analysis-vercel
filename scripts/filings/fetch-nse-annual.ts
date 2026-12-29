@@ -26,12 +26,16 @@ import {
   type AnnualHeadline,
   type LenderBalanceSheet,
 } from "../../src/engine/filings/xbrlInstance";
-import { annualListingUrl, archiveName, curl, INTEGRATED_REFERER, integratedListingUrl, isXbrl, listedFilings, recordsByArchiveName, RESULTS_REFERER, sleep, type NseIntegratedRow, type NseResultRow } from "./nse";
+import { annualListingUrl, archiveName, curl, filingKey, mergeHeldFilings, INTEGRATED_REFERER, integratedListingUrl, isXbrl, listedFilings, RESULTS_REFERER, sleep, type NseIntegratedRow, type NseResultRow } from "./nse";
 
 const ROOT = resolve(fileURLToPath(new URL(".", import.meta.url)), "../..");
 const arg = (name: string) => process.argv.find((a) => a.startsWith(`--${name}=`))?.split("=")[1] ?? null;
 const symbols = (arg("symbols") ?? "").split(",").map((s) => s.trim()).filter(Boolean);
 const delayMs = Number(arg("delay-ms") ?? 1500);
+/** Rewrite a ledger on the basis the listings now offer when it differs from the ledger's (a company that sold its last subsidiary, or bought its first). */
+const acceptBasisChange = process.argv.includes("--accept-basis-change");
+/** Rewrite the ledger from the listings alone, dropping held filings this run did not read (a withdrawn or misattributed filing). */
+const dropUnlisted = process.argv.includes("--drop-unlisted");
 if (!symbols.length) throw new Error("--symbols=ITC,TCS is required");
 
 export interface AsFiledRecord {
@@ -56,7 +60,8 @@ for (const symbol of symbols) {
   mkdirSync(rawDir, { recursive: true });
   const referer = RESULTS_REFERER;
   const ledger = join(dir, "as-filed.json");
-  const held = recordsByArchiveName(existsSync(ledger) ? (JSON.parse(readFileSync(ledger, "utf8")) as { records: AsFiledRecord[] }).records : []);
+  // Keyed by archive and year: one archive can report two years.
+  const held = new Map((existsSync(ledger) ? (JSON.parse(readFileSync(ledger, "utf8")) as { records: AsFiledRecord[] }).records : []).map((r) => [filingKey(r), r] as const));
   let rows: NseResultRow[];
   try {
     rows = JSON.parse(curl(annualListingUrl(symbol), referer)) as NseResultRow[];
@@ -88,13 +93,24 @@ for (const symbol of symbols) {
   // A company without subsidiaries (e.g. Nestlé India) files standalone only;
   // its standalone results ARE its group results.
   const hasConsolidated = filings.some((f) => f.consolidated);
+  // A ledger of consolidated filings that the listings now offer only
+  // standalone is more likely a listing answered in part than a company that
+  // lost its subsidiaries: rewriting it would drop every consolidated year.
+  // The reverse holds too: a standalone ledger whose listings now name a
+  // consolidated filing would lose every standalone year to the basis filter.
+  const heldBases = new Set([...held.values()].map((r) => r.consolidated));
+  if (held.size && !acceptBasisChange && !heldBases.has(hasConsolidated)) {
+    console.log(`${symbol}: the listings offer ${hasConsolidated ? "consolidated" : "only standalone"} filings and the ledger holds ${hasConsolidated ? "standalone" : "consolidated"} ones; as-filed.json left as it was (pass --accept-basis-change if the company's basis really changed)`);
+    unlisted.push(symbol);
+    continue;
+  }
   const consolidated = filings.filter((f) => (hasConsolidated ? f.consolidated : true));
   const records: AsFiledRecord[] = [];
   for (const filing of consolidated) {
     const file = join(rawDir, archiveName(filing.xbrl!));
     // A filing that cannot be read now keeps the record the ledger already holds.
     const keepHeld = () => {
-      const record = held.get(archiveName(filing.xbrl!));
+      const record = held.get(filingKey({ xbrlUrl: filing.xbrl!, fiscalYearEnd: filing.fiscalYearEnd }));
       if (record) records.push(record);
       return record ? "; kept the record already held" : "";
     };
@@ -130,6 +146,39 @@ for (const symbol of symbols) {
       headline,
       ...(lenderBalanceSheet ? { lenderBalanceSheet } : {}),
     });
+  }
+  // A held filing this run did not read stays, on this ledger's basis, read
+  // again from its cached instance where there is one so every filing comes
+  // from the same extractor, unless today's extractor finds no full year in it.
+  const merged = mergeHeldFilings(records, dropUnlisted ? [] : [...held.values()], hasConsolidated);
+  records.length = 0;
+  let reread = 0;
+  for (const record of merged.records) {
+    if (!merged.kept.includes(record)) {
+      records.push(record);
+      continue;
+    }
+    const cached = join(rawDir, archiveName(record.xbrlUrl));
+    const xml = existsSync(cached) ? readFileSync(cached, "utf8") : null;
+    if (xml == null || !isXbrl(xml)) {
+      records.push(record);
+      continue;
+    }
+    const instance = parseXbrlInstance(xml);
+    const { headline, method } = extractAnnualHeadline(instance, record.fiscalYearEnd);
+    if (method === "none" && record.extraction !== "none") {
+      records.push(record);
+      continue;
+    }
+    // A lender balance sheet today's extractor no longer finds keeps the one held.
+    const lenderBalanceSheet = extractLenderBalanceSheet(instance, record.fiscalYearEnd) ?? record.lenderBalanceSheet;
+    const { lenderBalanceSheet: _held, ...rest } = record;
+    records.push({ ...rest, extraction: method, headline, ...(lenderBalanceSheet ? { lenderBalanceSheet } : {}) });
+    reread += 1;
+  }
+  if (merged.kept.length) {
+    console.log(`${symbol}: kept ${merged.kept.length} filing(s) the ledger held and this run did not read in full (${reread} read again from the cached instance; --drop-unlisted drops them):`);
+    for (const record of merged.kept) console.log(`  ${record.fiscalYearEnd} ${archiveName(record.xbrlUrl)} filed ${record.filingDate}`);
   }
   records.sort((a, b) => a.fiscalYearEnd.localeCompare(b.fiscalYearEnd) || a.filingDate.localeCompare(b.filingDate));
   writeFileSync(ledger, JSON.stringify({ symbol, source: "NSE corporates-financial-results (Annual) and integrated-filing-results (March quarter), Consolidated", records }, null, 1) + "\n");
