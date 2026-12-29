@@ -31,7 +31,10 @@
 export interface ReverseDcfMonteCarloInputs {
   /** Run id — used to derive a deterministic seed. */
   runId: string;
-  /** Current per-share market price (₹). */
+  /**
+   * The per-share value the flows are priced against (₹). The flows are
+   * FCFF, so this is enterprise value per share, and `wacc` is kw.
+   */
   currentPrice: number;
   /** Latest revenue per share (₹). */
   revenuePerShare: number;
@@ -52,9 +55,9 @@ export interface ReverseDcfMonteCarloResult {
   impliedGrowthP5: number;
   impliedGrowthP50: number;
   impliedGrowthP95: number;
-  /** Number of converged paths (paths where wacc > growth). */
+  /** Number of converged paths: a terminal growth in [-5%, wacc) prices the path. */
   convergedPaths: number;
-  /** Number of paths discarded (wacc <= growth or solver failure). */
+  /** Number of paths discarded: no terminal growth in that range prices the path. */
   discardedPaths: number;
   /** Seed used (echo for audit). */
   seed: number;
@@ -109,7 +112,8 @@ function solveImpliedGrowth(args: {
   horizon: number;
 }): number {
   const { currentPrice, revenuePerShare, margin, growth, wacc, horizon } = args;
-  if (wacc <= growth) return NaN;
+  // The terminal growth is searched in [-5%, wacc): a rate at or below -5% leaves no range.
+  if (!(wacc > -0.049)) return NaN;
   // PV of explicit period — same regardless of g
   let pvExplicit = 0;
   let revenueT = revenuePerShare;
@@ -179,7 +183,12 @@ export function runReverseDcfMonteCarlo(
 
     const growth = inputs.growth.mean + zG * inputs.growth.sigma;
     const margin = Math.max(0.001, inputs.margin.mean + zM * inputs.margin.sigma);
-    const wacc = Math.max(growth + 0.001, inputs.wacc.mean + zW * inputs.wacc.sigma);
+    // Each path is priced at the rate it drew. It used to be clamped to the
+    // path's explicit growth + 0.1pp, which raised the rate on every fast-
+    // growth draw (more so at kw, below ke). A ten-year explicit period
+    // growing faster than the rate is still a finite value, so only the
+    // terminal growth has to stay below it.
+    const wacc = inputs.wacc.mean + zW * inputs.wacc.sigma;
 
     const g = solveImpliedGrowth({
       currentPrice: inputs.currentPrice,

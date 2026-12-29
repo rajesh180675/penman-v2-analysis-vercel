@@ -7,6 +7,8 @@ import { ACTIVE_MARKET_PACKS } from "../../marketPacks";
 import { DEFAULT_CONFIG, type RecastPeriod } from "../../types";
 import { INRAbsolute } from "../../types/units";
 import * as modelsModule from "../models";
+import * as buildersModule from "../builders";
+import { industrialPriceAtValuationDate } from "../helpers";
 import { buildValuationCommandCenter } from "../core";
 
 // Asian Paints with a market price, so every price-dependent model is valued.
@@ -49,6 +51,39 @@ describe("valuation models stage", () => {
     // used to report the 45% bound as the growth the market implies).
     expect(cc.reverseDcf.impliedOwnerEarningsGrowth).toBeNull();
     expect(cc.reverseDcf.impliedGrowthOutsideSearch).toBe("above");
+  });
+
+  it("prices the Monte Carlo's FCFF against enterprise value per share, at the base card's kw", () => {
+    // Its flows are FCF_cash, which go to every claim on the operations. It was
+    // solved against the equity price at ke, as if the flows were the equity's.
+    const spy = vi.spyOn(modelsModule, "runValuationModels");
+    buildValuationCommandCenter({ data, config: CONFIG, ...ACTIVE_MARKET_PACKS, analysisAsOf: "2026-10-30" });
+    const input = spy.mock.calls[0]![0];
+    spy.mockRestore();
+    const classA = vi.spyOn(buildersModule, "buildClassAModels");
+    const models = modelsModule.runValuationModels(input);
+    const [, , latest, shares, enterpriseValuePerShare, kw] = classA.mock.calls[0]!;
+    classA.mockRestore();
+    const base = models.scenarios.find((card) => card.key === "base")!;
+    const equityPrice = industrialPriceAtValuationDate({
+      price: input.priceOnValuationShares,
+      nonOperatingPerShare: input.priceOnValuationShares! - input.industrialMarketPrice!,
+      ke: base.assumptions.ke,
+      years: input.yearsToPriceDate,
+      dividendsPerShare: base.dividendsPerShare ?? [],
+    })!;
+    expect(kw).toBe(base.assumptions.kw);
+    expect(enterpriseValuePerShare).toBeCloseTo(equityPrice + (latest.bs.NFO + (base.valuation.minorityClaim ?? latest.bs.MI)) / shares!, 9);
+    // Asian Paints holds net cash, so the enterprise is worth less than the equity.
+    expect(latest.bs.NFO).toBeLessThan(0);
+    expect(enterpriseValuePerShare!).toBeLessThan(equityPrice);
+    expect(models.reverseDcfMonteCarlo).not.toBeNull();
+  });
+
+  it("reports no Monte Carlo when net cash exceeds the market value of the equity", () => {
+    const latest = data[data.length - 1]!;
+    const none = buildersModule.buildClassAModels([...data], CONFIG, latest, 10, -5, 0.11);
+    expect(none.reverseDcfMonteCarloResult).toBeNull();
   });
 
   it("values each card at the ke its forecast case was built on, not the stage's", () => {
