@@ -80,7 +80,8 @@ export interface CapitalStructureWeights {
   readonly operatingAssetBase: number | null;
   readonly equityWeight: number;
   readonly debtWeight: number;
-  readonly source: "structural" | "config-fallback";
+  /** "equity-only": a negative NOA has no book weights, so kw is ke. */
+  readonly source: "structural" | "config-fallback" | "equity-only";
 }
 
 export interface CostOfCapitalGuard {

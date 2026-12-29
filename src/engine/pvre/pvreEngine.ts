@@ -184,7 +184,9 @@ function evaluateOneDraw(
  * above 1, so their kw moves MORE than ke — as the structural formula says.
  */
 export function structuralKwForKe(ke: number, base: { ke: number; kw: number }, latest: RecastPeriod): number {
-  const noa = Math.abs(latest.bs.NOA);
+  // A negative NOA has no book weights: kw is ke (the resolver and
+  // deriveKwFromStructure), so it moves one for one with ke.
+  const noa = latest.bs.NOA;
   const equityWeight = noa > 0 ? (latest.bs.CSE + (latest.bs.MI ?? 0)) / noa : 1;
   const weight = Number.isFinite(equityWeight) ? clamp(equityWeight, 0, 3) : 1;
   return base.kw + weight * (ke - base.ke);

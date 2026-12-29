@@ -74,8 +74,11 @@ export function deriveKwFromStructure(cur: RecastPeriod, prev: RecastPeriod, ke:
   const NOA_latest = Math.abs(cur.bs.NOA);
   if (NOA_latest <= 0) return ke;
 
-  const weight_CSE_MI = (cur.bs.CSE + cur.bs.MI) / NOA_latest;
-  const weight_NFO    = cur.bs.NFO / NOA_latest;
+  // Over a negative NOA the book weights sum to −1, so operations are charged
+  // ke alone, as the cost-of-capital resolver does (S-9.4C).
+  const negativeNoa = cur.bs.NOA < 0;
+  const weight_CSE_MI = negativeNoa ? 1 : (cur.bs.CSE + cur.bs.MI) / NOA_latest;
+  const weight_NFO    = negativeNoa ? 0 : cur.bs.NFO / NOA_latest;
 
   // kd_aftertax: prefer config (S-9.4 compliance), then infer from finance cost
   let kdAfterTax: number;
