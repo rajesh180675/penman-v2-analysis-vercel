@@ -296,8 +296,12 @@ describe.sequential("SEADE — sector evidence auto-derivation (real data)", () 
     const latest = tatasteel.periods.at(-1)!;
     expect(inputs.sustainingCapexCr).toBeCloseTo(inputs.depreciationCr + 0.0225 * latest.bs.NOA, 6);
     expect(res.derived!.provenance["sustainingCapexCr"]!.formula).toMatch(/depreciation .* \+ g 2\.25% × NOA/);
-    const historicalShare = latest.cf.Capex / latest.is.Sales;
-    expect(inputs.sustainingCapexCr).toBeLessThan(inputs.normalizedVolume * historicalShare);
+    // Below the old charge: today's sales × the median capex share across the cycle.
+    const shares = tatasteel.periods.filter((p) => p.is.Sales > 0 && p.cf.Capex > 0).map((p) => p.cf.Capex / p.is.Sales).sort((a, b) => a - b);
+    const mid = shares.length / 2;
+    const medianShare = shares.length % 2 ? shares[Math.floor(mid)]! : (shares[mid - 1]! + shares[mid]!) / 2;
+    expect(inputs.sustainingCapexCr).toBeLessThan(inputs.normalizedVolume * medianShare);
+    expect(res.derived!.provenance["sustainingCapexCr"]!.sourceFields).toContain("run.base.g");
     const modelId = CURRENT_SECTOR_CASE_REGISTRY.require(res.derived!.caseType).modelId;
     const exec = executeCatalogSectorCase({ modelId, input: inputs });
     expect(exec.status, exec.reasonCodes.join(", ")).toBe("computed");
@@ -313,6 +317,20 @@ describe.sequential("SEADE — sector evidence auto-derivation (real data)", () 
     }).derived!.inputs;
     if (shrinking.caseType !== "cyclical-mid-cycle") throw new Error("case mismatch");
     expect(shrinking.sustainingCapexCr).toBe(shrinking.depreciationCr);
+
+    // With no latest NOA the historical share stands in, at low confidence:
+    // the case is not blocked for want of a balance sheet.
+    const noNoa = tatasteel.periods.map((p, i, all) => (i === all.length - 1 ? { ...p, bs: { ...p.bs, NOA: undefined as unknown as number } } : p));
+    const fallback = deriveSectorCase({
+      issuerId: "TATASTEEL", companyType: "cyclical",
+      periods: noNoa, config: tatasteel.config, sharesOutstandingCr: tatasteel.shares,
+      runValuation,
+    }).derived!;
+    expect(fallback.derivationStatus).toBe("ready");
+    const fallbackInputs = fallback.inputs;
+    if (fallbackInputs.caseType !== "cyclical-mid-cycle") throw new Error("case mismatch");
+    expect(fallbackInputs.sustainingCapexCr).toBeCloseTo(fallbackInputs.normalizedVolume * medianShare, 6);
+    expect(fallback.provenance["sustainingCapexCr"]!.confidence).toBe("low");
   });
 
   it("discounts a cyclical's FCFF at the run's kw and bridges the run's minority claim and carved stake", () => {
