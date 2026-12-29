@@ -83,6 +83,21 @@ export function recordsByArchiveName<T extends { readonly xbrlUrl: string }>(rec
   return new Map(records.map((record) => [archiveName(record.xbrlUrl), record]));
 }
 
+/**
+ * The held records for years the listings no longer name. A fetcher rewrites
+ * its ledger from the listings, and NSE answers an endpoint it has stopped
+ * serving for a symbol with an empty listing, not an error: with the annual
+ * listing empty and the integrated one naming FY2025 on, the rewrite kept
+ * FY2025 on and dropped every year before. A filing on record does not stop
+ * being filed, so a year no listing names keeps the records the ledger held.
+ */
+export function heldYearsNotListed<T extends { readonly fiscalYearEnd: string }>(
+  held: readonly T[],
+  listedYears: ReadonlySet<string>,
+): T[] {
+  return held.filter((record) => !listedYears.has(record.fiscalYearEnd));
+}
+
 /** A row of the annual results listing. */
 export interface NseResultRow {
   symbol: string;
