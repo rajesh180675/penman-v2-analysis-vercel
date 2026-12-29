@@ -146,6 +146,34 @@ describe("FinancialInstitutionReport", () => {
     expect(html).toContain("₹5.80 L Cr");
   });
 
+  it("heads the per-share columns a share count adds, so every row has as many cells as the header", () => {
+    // With a share count each row gained two cells and the header none, so
+    // book value per share sat under Deposits and Advances fell off the header.
+    const snapshotTable = (html: string) => html.slice(html.indexOf("Period Snapshots"), html.indexOf("</table>", html.indexOf("Period Snapshots")));
+    const cells = (row: string, tag: "th" | "td") => (row.match(new RegExp(`<${tag}[ >]`, "g")) ?? []).length;
+    const rows = (table: string) => table.split("<tr").slice(1);
+    for (const shares of [undefined, 1000]) {
+      const html = renderToStaticMarkup(
+        <FinancialInstitutionReport
+          bankResult={mkBankResult("bank")}
+          marketCapCr={1_200_000}
+          config={{ ...DEFAULT_CONFIG, shares_outstanding: shares as typeof DEFAULT_CONFIG.shares_outstanding }}
+          companyId="HDFC Bank"
+        />,
+      );
+      const [header, ...body] = rows(snapshotTable(html));
+      expect(body).toHaveLength(3);
+      for (const row of body) expect(cells(row, "td")).toBe(cells(header!, "th"));
+      if (shares) {
+        expect(header).toContain("Book Value / Share");
+        expect(header).toContain("Earnings / Share");
+        expect(html).toContain("divide every year by the configured share count, 1,000 crore");
+      } else {
+        expect(header).not.toContain("/ Share");
+      }
+    }
+  });
+
   it("renders the NBFC metrics surface with leverage / spread / NIM / ROE", () => {
     const nbfcResult = mkBankResult("nbfc");
     const html = renderToStaticMarkup(
