@@ -84,4 +84,26 @@ export interface SeadeRunValuation {
   readonly nonOperatingAssetsCr: number;
   /** Where the terms came from, recorded in provenance. */
   readonly source: string;
+  /** The segment SOTP the run built, which the conglomerate case values; absent when it built none. */
+  readonly segmentSotp?: SeadeSegmentSotp | null | undefined;
+}
+
+/** The run's segment sum of the parts, as the conglomerate case reads it. */
+export interface SeadeSegmentSotp {
+  /** "parsed" when the segments are the company's filed segment report. A preset is not evidence. */
+  readonly dataSource: "parsed" | "preset";
+  /** The filed segment year the profit shares come from (e.g. "FY2025"); null for a preset. */
+  readonly segmentYear: string | null;
+  readonly segments: readonly {
+    readonly name: string;
+    readonly sectorTemplateId: string;
+    /** The segment's share of the anchor's after-tax operating income. */
+    readonly operatingProfit: number;
+    /** Its operating value on its own template, at the run's kw plus the template's adjustment. */
+    readonly segmentValue: number;
+  }[];
+  readonly conglomerateDiscountPct: number;
+  /** The period the SOTP was built at (the run's anchor), whose NFO bridges it. */
+  readonly anchorPeriodEnd: string;
+  readonly anchorNfoCr: number;
 }

@@ -23,6 +23,11 @@ const NUMBER_FIELDS: Readonly<Record<SectorCaseType, readonly string[]>> = {
   "retail-unit-economics": ["matureStoreCount", "annualRevenuePerStoreCr", "storeEbitdaMargin", "centralCostsCr", "maintenanceCapexPerStoreCr", "cashTaxRate", "costOfOperations", "terminalGrowth", "netDebtCr"],
 };
 
+/** Fields a case may carry, validated when present: an input written before them still executes as it did. */
+const OPTIONAL_NUMBER_FIELDS: Readonly<Partial<Record<SectorCaseType, readonly string[]>>> = {
+  "conglomerate-sotp": ["minorityClaimCr", "nonOperatingAssetsCr"],
+};
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
 }
@@ -110,11 +115,16 @@ function parseInput(value: unknown, binding: SectorCaseCatalogBinding): { input:
   for (const field of numberFields) {
     if (typeof value[field] !== "number" || !Number.isFinite(value[field])) reasonCodes.push(`finite-number-required:${field}`);
   }
+  const optionalNumberFields = OPTIONAL_NUMBER_FIELDS[binding.caseType] ?? [];
+  for (const field of optionalNumberFields) {
+    if (field in value && (typeof value[field] !== "number" || !Number.isFinite(value[field]))) reasonCodes.push(`finite-number-required:${field}`);
+  }
   if (binding.caseType === "conglomerate-sotp") validateSegments(value.segments, reasonCodes);
 
   const allowed = new Set<string>([
     ...BASE_KEYS,
     ...numberFields,
+    ...optionalNumberFields,
     ...(binding.caseType === "conglomerate-sotp" ? ["segments"] : []),
   ]);
   for (const key of Object.keys(value)) {

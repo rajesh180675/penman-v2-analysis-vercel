@@ -10,6 +10,7 @@ import { resolveShareBasis } from "../shareCountTools";
 import { deriveTelecomCaseInput } from "./telecomDerivation";
 import { deriveUtilityCaseInput } from "./utilityDerivation";
 import { deriveCyclicalCaseInput } from "./cyclicalDerivation";
+import { deriveConglomerateCaseInput } from "./conglomerateDerivation";
 import type { DerivedSectorCaseInput, SeadeInput, SeadeResult, DerivationProvenance, SeadeRunValuation } from "./types";
 import { SEADE_SCHEMA_VERSION } from "./types";
 import { buildSectorOnboardingManifest, type SectorOnboardingCompany } from "../sectorCases/onboarding";
@@ -77,6 +78,7 @@ const DERIVATION_MODULES: Readonly<Partial<Record<SeadeInput["companyType"], { c
   telecom: { caseType: "telecom-network", run: deriveTelecomCaseInput },
   utility: { caseType: "utility-rab", run: deriveUtilityCaseInput },
   cyclical: { caseType: "cyclical-mid-cycle", run: deriveCyclicalCaseInput },
+  conglomerate: { caseType: "conglomerate-sotp", run: deriveConglomerateCaseInput },
 };
 
 export function deriveSectorCase(input: SeadeInput): SeadeResult {

@@ -351,4 +351,33 @@ describe("sector-native valuation cases", () => {
     expect(negativeMinority.status).toBe("blocked");
     if (negativeMinority.status === "blocked") expect(negativeMinority.reasonCodes).toContain("cyclical-economic-input-invalid");
   });
+
+  it("bridges a conglomerate's unallocated minority claim and carved-out stake once, after the discount", () => {
+    const conglomerate = CASES.find((input) => input.caseType === "conglomerate-sotp");
+    if (conglomerate?.caseType !== "conglomerate-sotp") throw new Error("fixture mismatch");
+    // Segment equity = (50,000 − 10,000 − 2,000) + (30,000 − 2,000 − 1,000) = 65,000;
+    // after the 10% discount 58,500; less 3,000 of holding-company net debt, 55,500.
+    const plain = executeSectorCase(conglomerate);
+    if (plain.status !== "computed") throw new Error(plain.reasonCodes.join(", "));
+    expect(plain.equityValueCr).toBeCloseTo(55_500, 9);
+
+    // A minority the filings place in no segment comes off the whole after the
+    // discount, as the run's SOTP bridge takes it, and a carved stake is added.
+    const bridged = executeSectorCase({ ...conglomerate, minorityClaimCr: 4_000, nonOperatingAssetsCr: 1_500 });
+    if (bridged.status !== "computed") throw new Error(bridged.reasonCodes.join(", "));
+    expect(bridged.equityValueCr).toBeCloseTo(55_500 - 4_000 + 1_500, 9);
+    expect(bridged.diagnostics.minorityClaimCr).toBe(4_000);
+
+    // The catalog entry point accepts the optional fields and rejects a malformed one.
+    const modelId = CURRENT_SECTOR_CASE_REGISTRY.require("conglomerate-sotp").modelId;
+    const viaCatalog = executeCatalogSectorCase({ modelId, input: { ...conglomerate, minorityClaimCr: 4_000, nonOperatingAssetsCr: 1_500 } });
+    expect(viaCatalog.caseResult?.status === "computed" ? viaCatalog.caseResult.equityValueCr : null).toBeCloseTo(53_000, 9);
+    const malformed = executeCatalogSectorCase({ modelId, input: { ...conglomerate, minorityClaimCr: "4000" } });
+    expect(malformed.status).toBe("blocked");
+    expect(malformed.reasonCodes).toContain("finite-number-required:minorityClaimCr");
+
+    const negative = executeSectorCase({ ...conglomerate, minorityClaimCr: -1 });
+    expect(negative.status).toBe("blocked");
+    if (negative.status === "blocked") expect(negative.reasonCodes).toContain("conglomerate-economic-input-invalid");
+  });
 });

@@ -172,7 +172,7 @@ function finiteInputValues(input: SectorCaseInput): readonly number[] {
     case "bank-equity": return [input.sharesOutstandingCr, input.commonBookValueCr, input.sustainableRoe, input.costOfEquity, input.terminalGrowth, input.capitalAdequacyPct, input.minimumCapitalAdequacyPct];
     case "nbfc-funding": return [input.sharesOutstandingCr, input.commonBookValueCr, input.assetsUnderManagementCr, input.sustainableRoa, input.leverage, input.assetYield, input.costOfBorrowing, input.creditCost, input.costOfEquity, input.terminalGrowth, input.capitalAdequacyPct, input.minimumCapitalAdequacyPct, input.requiredCapitalBufferPct];
     case "insurance-embedded-value": return [input.sharesOutstandingCr, input.embeddedValueCr, input.valueOfNewBusinessCr, input.valueOfNewBusinessMultiple, input.solvencyRatioPct, input.minimumSolvencyRatioPct];
-    case "conglomerate-sotp": return [input.sharesOutstandingCr, input.conglomerateDiscountPct, input.holdingCompanyNetDebtCr, ...input.segments.flatMap((segment) => [segment.enterpriseValueCr, segment.netDebtCr, segment.minorityInterestCr])];
+    case "conglomerate-sotp": return [input.sharesOutstandingCr, input.conglomerateDiscountPct, input.holdingCompanyNetDebtCr, input.minorityClaimCr ?? 0, input.nonOperatingAssetsCr ?? 0, ...input.segments.flatMap((segment) => [segment.enterpriseValueCr, segment.netDebtCr, segment.minorityInterestCr])];
     case "cyclical-mid-cycle": return [input.sharesOutstandingCr, input.normalizedVolume, input.midCyclePricePerUnit, input.cashCostPerUnit, input.annualFixedCostsCr, input.depreciationCr, input.sustainingCapexCr, input.cashTaxRate, input.costOfOperations, input.terminalGrowth, input.netDebtCr, input.minorityClaimCr, input.nonOperatingAssetsCr];
     case "retail-unit-economics": return [input.sharesOutstandingCr, input.matureStoreCount, input.annualRevenuePerStoreCr, input.storeEbitdaMargin, input.centralCostsCr, input.maintenanceCapexPerStoreCr, input.cashTaxRate, input.costOfOperations, input.terminalGrowth, input.netDebtCr];
   }
@@ -241,7 +241,7 @@ export function evaluateSectorCaseEligibility(
       if (!(input.embeddedValueCr > 0) || ![input.valueOfNewBusinessCr, input.valueOfNewBusinessMultiple, input.solvencyRatioPct, input.minimumSolvencyRatioPct].every(isNonNegative)) invalidReasons.push("insurance-economic-input-invalid");
       break;
     case "conglomerate-sotp":
-      if (!isFraction(input.conglomerateDiscountPct) || input.segments.some((segment) => !isNonNegative(segment.enterpriseValueCr))) invalidReasons.push("conglomerate-economic-input-invalid");
+      if (!isFraction(input.conglomerateDiscountPct) || input.segments.some((segment) => !isNonNegative(segment.enterpriseValueCr)) || ![input.minorityClaimCr ?? 0, input.nonOperatingAssetsCr ?? 0].every(isNonNegative)) invalidReasons.push("conglomerate-economic-input-invalid");
       break;
     case "cyclical-mid-cycle":
       if (![input.normalizedVolume, input.midCyclePricePerUnit, input.cashCostPerUnit, input.annualFixedCostsCr, input.depreciationCr, input.sustainingCapexCr, input.minorityClaimCr, input.nonOperatingAssetsCr].every(isNonNegative) || ![input.cashTaxRate, input.costOfOperations].every(isFraction) || !(input.costOfOperations > 0 && input.costOfOperations > input.terminalGrowth)) invalidReasons.push("cyclical-economic-input-invalid");

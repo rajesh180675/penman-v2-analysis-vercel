@@ -161,14 +161,16 @@ function conglomerateCalculation(input: Extract<SectorCaseInput, { caseType: "co
     0,
   );
   const postDiscountSegmentEquityCr = grossSegmentEquityCr * (1 - input.conglomerateDiscountPct);
-  const equityValueCr = postDiscountSegmentEquityCr - input.holdingCompanyNetDebtCr;
+  const minorityClaimCr = input.minorityClaimCr ?? 0;
+  const nonOperatingAssetsCr = input.nonOperatingAssetsCr ?? 0;
+  const equityValueCr = postDiscountSegmentEquityCr - input.holdingCompanyNetDebtCr - minorityClaimCr + nonOperatingAssetsCr;
   const enterpriseValueCr = input.segments.reduce((sum, segment) => sum + segment.enterpriseValueCr, 0);
   const guards = [
     guard("conglomerate.minimum-segments", input.segments.length >= 2, input.segments.length, ">= 2", "SOTP requires at least two evidence-backed segments."),
     guard("conglomerate.discount-bound", input.conglomerateDiscountPct >= 0 && input.conglomerateDiscountPct <= 0.5, input.conglomerateDiscountPct, "0..0.5", "Conglomerate discount must be between zero and 50%."),
     positiveGuard("conglomerate.positive-segment-equity", grossSegmentEquityCr, "Gross segment equity"),
   ];
-  return { enterpriseValueCr, equityValueCr, diagnostics: { segmentCount: input.segments.length, grossSegmentEquityCr, postDiscountSegmentEquityCr }, guards };
+  return { enterpriseValueCr, equityValueCr, diagnostics: { segmentCount: input.segments.length, grossSegmentEquityCr, postDiscountSegmentEquityCr, minorityClaimCr, nonOperatingAssetsCr }, guards };
 }
 
 function cyclicalCalculation(input: Extract<SectorCaseInput, { caseType: "cyclical-mid-cycle" }>): CalculationOutput {
