@@ -92,14 +92,15 @@ export function runValuationModels(input: ValuationModelsInput) {
     : 0;
   const keForCarry = baseCard?.assumptions.ke ?? keBase;
   const dividendsForCarry = baseCard?.dividendsPerShare ?? [];
+  const equityPriceAtValuationDate = industrialPriceAtValuationDate({
+    price: priceOnValuationShares,
+    nonOperatingPerShare: carvedStakePerShare,
+    ke: keForCarry,
+    years: yearsToPriceDate,
+    dividendsPerShare: dividendsForCarry,
+  });
   const reverseDcf = buildReverseDcfExpectation({
-    marketPrice: industrialPriceAtValuationDate({
-      price: priceOnValuationShares,
-      nonOperatingPerShare: carvedStakePerShare,
-      ke: keForCarry,
-      years: yearsToPriceDate,
-      dividendsPerShare: dividendsForCarry,
-    }),
+    marketPrice: equityPriceAtValuationDate,
     priceDate: {
       price: priceOnValuationShares,
       years: yearsToPriceDate,
@@ -129,8 +130,14 @@ export function runValuationModels(input: ValuationModelsInput) {
     ? updateEvEbitdaWithMarketPrice(evEbitda, priceOnValuationShares! * shares - carvedStake, latest.bs.NFO)
     : evEbitda;
 
+  // The Monte Carlo prices FCFF, so against the enterprise at the valuation
+  // date: the equity price there plus net debt and the minority claim the
+  // cash DCF's bridge subtracts, discounted at the base card's kw (S-9.4C).
+  const enterpriseValuePerShare = equityPriceAtValuationDate != null && shares != null && shares > 0
+    ? equityPriceAtValuationDate + (latest.bs.NFO + (baseCard?.valuation.minorityClaim ?? latest.bs.MI)) / shares
+    : null;
   const { workingCapitalGateResult, cleanSurplusResult, damodaranCapmResult, reverseDcfMonteCarloResult } =
-    buildClassAModels([...data], config, latest, shares, industrialMarketPrice, keBase);
+    buildClassAModels([...data], config, latest, shares, enterpriseValuePerShare, baseCard?.assumptions.kw ?? kwBase);
 
   const cashFlowDcf = computeCashFlowDcf([...valuationData], config, shares, {
     terminalGrowth: baseCard?.assumptions.g ?? sectorTemplate.normalizedGrowth,

@@ -129,8 +129,16 @@ export function buildClassAModels(
   config: EngineConfig,
   latest: RecastPeriod,
   shares: number | null,
-  marketPrice: number | null,
-  keBase: number,
+  /**
+   * What the market prices the operating business at, per anchor share: the
+   * equity price at the valuation date (carved stake out) plus net financial
+   * obligations and the minority claim. The Monte Carlo's flows are FCFF,
+   * which go to every claim on the operations, so they are priced against
+   * the enterprise, not the equity.
+   */
+  enterpriseValuePerShare: number | null,
+  /** The operating discount rate FCFF is discounted at: the base card's kw (S-9.4C). */
+  kw: number,
 ): {
   workingCapitalGateResult: WorkingCapitalGateResult | null;
   cleanSurplusResult: CleanSurplusResult | null;
@@ -188,15 +196,17 @@ export function buildClassAModels(
   const meanGrowth = historicalGrowths.length ? historicalGrowths.reduce((a, b) => a + b, 0) / historicalGrowths.length : 0.08;
   const sigmaMargin = historicalMargins.length > 1 ? Math.sqrt(historicalMargins.reduce((s, v) => s + (v - meanMargin) ** 2, 0) / (historicalMargins.length - 1)) : 0.03;
   const sigmaGrowth = historicalGrowths.length > 1 ? Math.sqrt(historicalGrowths.reduce((s, v) => s + (v - meanGrowth) ** 2, 0) / (historicalGrowths.length - 1)) : 0.04;
+  // An enterprise worth nothing or less (net cash above the market value) has
+  // no growth that prices it, so nothing is reported.
   const reverseDcfMonteCarloResult: ReverseDcfMonteCarloResult | null =
-    marketPrice != null && marketPrice > 0 && revenuePerShare != null && revenuePerShare > 0
+    enterpriseValuePerShare != null && enterpriseValuePerShare > 0 && revenuePerShare != null && revenuePerShare > 0
       ? runReverseDcfMonteCarlo({
           runId: `${config.ticker ?? "unknown"}-${latest.period_end}`,
-          currentPrice: marketPrice,
+          currentPrice: enterpriseValuePerShare,
           revenuePerShare,
           margin: { mean: meanMargin, sigma: Math.max(sigmaMargin, 0.01) },
           growth: { mean: meanGrowth, sigma: Math.max(sigmaGrowth, 0.01) },
-          wacc: { mean: keBase, sigma: 0.015 },
+          wacc: { mean: kw, sigma: 0.015 },
         })
       : null;
 

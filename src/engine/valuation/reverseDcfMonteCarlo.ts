@@ -31,7 +31,10 @@
 export interface ReverseDcfMonteCarloInputs {
   /** Run id — used to derive a deterministic seed. */
   runId: string;
-  /** Current per-share market price (₹). */
+  /**
+   * The per-share value the flows are priced against (₹). The flows are
+   * FCFF, so this is enterprise value per share, and `wacc` is kw.
+   */
   currentPrice: number;
   /** Latest revenue per share (₹). */
   revenuePerShare: number;
