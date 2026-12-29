@@ -88,6 +88,14 @@ for (const symbol of symbols) {
   // A company without subsidiaries (e.g. Nestlé India) files standalone only;
   // its standalone results ARE its group results.
   const hasConsolidated = filings.some((f) => f.consolidated);
+  // A ledger of consolidated filings that the listings now offer only
+  // standalone is more likely a listing answered in part than a company that
+  // lost its subsidiaries: rewriting it would drop every consolidated year.
+  if (!hasConsolidated && [...held.values()].some((r) => r.consolidated)) {
+    console.log(`${symbol}: the listings name no consolidated filing and the ledger holds consolidated ones; as-filed.json left as it was`);
+    unlisted.push(symbol);
+    continue;
+  }
   const consolidated = filings.filter((f) => (hasConsolidated ? f.consolidated : true));
   const records: AsFiledRecord[] = [];
   for (const filing of consolidated) {
@@ -131,11 +139,27 @@ for (const symbol of symbols) {
       ...(lenderBalanceSheet ? { lenderBalanceSheet } : {}),
     });
   }
-  // A year left without a record keeps what the ledger held for it, on this ledger's basis.
+  // A year left without a record keeps what the ledger held for it, on this
+  // ledger's basis, read again from the cached instance where there is one so
+  // every year comes from the same extractor.
   const kept = heldYearsWithoutRecord([...held.values()], new Set(records.map((r) => r.fiscalYearEnd)), hasConsolidated);
   if (kept.length) {
-    console.log(`${symbol}: no record read now for ${[...new Set(kept.map((r) => r.fiscalYearEnd))].join(", ")}; kept the ${kept.length} record(s) the ledger held`);
-    records.push(...kept);
+    let reread = 0;
+    for (const record of kept) {
+      const cached = join(rawDir, archiveName(record.xbrlUrl));
+      const xml = existsSync(cached) ? readFileSync(cached, "utf8") : null;
+      if (xml == null || !isXbrl(xml)) {
+        records.push(record);
+        continue;
+      }
+      const instance = parseXbrlInstance(xml);
+      const { headline, method } = extractAnnualHeadline(instance, record.fiscalYearEnd);
+      const lenderBalanceSheet = extractLenderBalanceSheet(instance, record.fiscalYearEnd);
+      const { lenderBalanceSheet: _held, ...rest } = record;
+      records.push({ ...rest, extraction: method, headline, ...(lenderBalanceSheet ? { lenderBalanceSheet } : {}) });
+      reread += 1;
+    }
+    console.log(`${symbol}: no listing read now for ${[...new Set(kept.map((r) => r.fiscalYearEnd))].join(", ")}; kept the ${kept.length} record(s) the ledger held (${reread} read again from the cached instance)`);
   }
   records.sort((a, b) => a.fiscalYearEnd.localeCompare(b.fiscalYearEnd) || a.filingDate.localeCompare(b.filingDate));
   writeFileSync(ledger, JSON.stringify({ symbol, source: "NSE corporates-financial-results (Annual) and integrated-filing-results (March quarter), Consolidated", records }, null, 1) + "\n");
