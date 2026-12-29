@@ -38,7 +38,7 @@ export interface BatchCompanyInput {
   blobUrl?: string | null | undefined;
   standaloneBlobUrl?: string | null | undefined;
   qualityIndicatorsBlobUrl?: string | null | undefined;
-  /** The valuation sector template the library declares for the company, if any. */
+  /** The valuation sector template the library declares for the company; absent when it declares none. */
   sectorTemplate?: Exclude<NonNullable<EngineConfig["sector_template"]>, "auto"> | undefined;
 }
 
