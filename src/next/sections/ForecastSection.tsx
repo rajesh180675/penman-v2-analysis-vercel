@@ -25,6 +25,43 @@ const SHIFTS: { key: keyof BaseCaseShifts; label: string; help: string }[] = [
   { key: "g", label: "Terminal growth", help: "percentage points" },
 ];
 
+/** A shift in fractions as the percentage points the field shows, without float noise (0.07 → "7"). */
+function ppText(shift: number): string {
+  return String(Math.round(shift * 100 * 1e6) / 1e6);
+}
+
+/** What the field's text shifts the case by, in fractions; null while it is no number yet. */
+function shiftOf(text: string): number | null {
+  if (text.trim() === "") return 0;
+  const pp = Number(text);
+  return Number.isFinite(pp) ? pp / 100 : null;
+}
+
+/**
+ * One driver shift, in percentage points. The field keeps what the reader
+ * typed: rebuilt from the shift on every keystroke, a cleared field came back
+ * as "0" (so a negative number could not be typed) and 7 came back as
+ * 7.000000000000001. A shift set from outside (Reset) replaces the text.
+ */
+export function ShiftInput({ shift, onShift }: { shift: number; onShift: (shift: number) => void }) {
+  const [draft, setDraft] = useState<string | null>(null);
+  const draftShift = draft == null ? null : shiftOf(draft);
+  const shown = draft != null && (draftShift == null || Math.abs(draftShift - shift) < 1e-12) ? draft : ppText(shift);
+  return (
+    <input
+      type="number"
+      step={0.5}
+      value={shown}
+      onChange={(e) => {
+        setDraft(e.target.value);
+        const next = shiftOf(e.target.value);
+        if (next != null) onShift(next);
+      }}
+      className="mt-1 w-28 rounded border border-slate-300 bg-white px-2 py-1 text-right dark:border-slate-600 dark:bg-slate-900"
+    />
+  );
+}
+
 export function ForecastSection({
   result,
   trackRecord = null,
@@ -106,15 +143,9 @@ export function ForecastSection({
             <label key={key} className="text-sm">
               <span className="block font-medium">{label}</span>
               <span className="block text-xs text-slate-500">{help}</span>
-              <input
-                type="number"
-                step={0.5}
-                value={((shifts[key] ?? 0) * 100).toString()}
-                onChange={(e) => {
-                  const pp = Number(e.target.value);
-                  setShifts((s) => ({ ...s, [key]: Number.isFinite(pp) ? pp / 100 : 0 }));
-                }}
-                className="mt-1 w-28 rounded border border-slate-300 bg-white px-2 py-1 text-right dark:border-slate-600 dark:bg-slate-900"
+              <ShiftInput
+                shift={shifts[key] ?? 0}
+                onShift={(shift) => setShifts((s) => ({ ...s, [key]: shift }))}
               />
               <span className="ml-1 text-xs text-slate-500">pp</span>
             </label>
