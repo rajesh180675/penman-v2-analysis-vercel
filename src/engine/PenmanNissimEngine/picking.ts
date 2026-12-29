@@ -278,6 +278,7 @@ export function extractShareCountInput(data: RawPeriodData): ShareCountInputSnap
   return {
     endPeriodShares: endPeriodShares ?? null,
     endPeriodSharesSource,
+    endPeriodSharesFromCapital: !(bestCandidate && bestCandidate.score >= 0) && capitalDerivedShares != null,
     weightedAverageBasicShares: weightedAverageBasicPick ? normalizeShareCountToCrore(weightedAverageBasicPick.value) : null,
     weightedAverageBasicSource: weightedAverageBasicPick?.key ?? "",
     weightedAverageDilutedShares: weightedAverageDilutedPick ? normalizeShareCountToCrore(weightedAverageDilutedPick.value) : null,

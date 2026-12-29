@@ -1123,6 +1123,64 @@ describe("evaluateReconciliationResiduals", () => {
     });
   }
 
+  it("skips external-equity-bridge when CSE was derived from the total equity it is compared with", () => {
+    // No "Total Stockholders' Equity": the recast sets CSE = Total Equity − MI,
+    // so CSE + MI against the filed Total Equity would confirm it against itself.
+    const recastDebug = {
+      rawTotalAssets: 1000, rawTotalLiabilitiesAndEquity: 1000, rawTotalEquity: 660,
+      rawCurrentAssets: 400, rawNonCurrentAssets: 600, explicitOL: 250,
+    };
+    const run = (stockholdersEquity: number) => evaluateReconciliationResiduals({
+      recastData: [
+        mkPeriod("2024-03-31"),
+        mkPeriod("2025-03-31", {
+          recastDebug,
+          trace: {
+            ...mkPeriod("2025-03-31").trace,
+            "BS.FA.CashBank": [
+              { statement: "BalanceSheet", key: "Cash and Cash Equivalents", value: 160, matchType: "exact_base" },
+            ],
+            "BS.TotalStockholdersEquity": [
+              stockholdersEquity > 0
+                ? { statement: "BalanceSheet", key: "Total Stockholders' Equity", value: stockholdersEquity, matchType: "exact_base" }
+                : { statement: "BalanceSheet", key: "Total Stockholders' Equity", value: 0, matchType: "exact_base", note: "unmatched" },
+            ],
+          },
+        }),
+      ],
+      config: DEFAULT_CONFIG,
+    }).checks.find((c) => c.key === "external-equity-bridge" && c.periodEnd === "2025-03-31");
+    // Filed: the check runs, and the 60 gap fails it.
+    expect(run(600)?.status).toBe("failed");
+    // Not filed: there is nothing independent to compare, so no check.
+    expect(run(0)).toBeUndefined();
+  });
+
+  it("skips share-capital-face-value when the count is capital ÷ face value", () => {
+    const shareCountInput = {
+      endPeriodShares: 60,
+      endPeriodSharesSource: "Share Capital ÷ face value ₹10",
+      weightedAverageBasicShares: 58,
+      weightedAverageBasicSource: "Weighted Average Number of Shares in Issue - Basic",
+      weightedAverageDilutedShares: 58.5,
+      weightedAverageDilutedSource: "Weighted Average Number of Shares in Issue - Diluted",
+      faceValue: 10,
+      shareCapital: 600,
+      endPeriodSharesFromCapital: true,
+    };
+    const summary = evaluateReconciliationResiduals({
+      recastData: [mkPeriod("2024-03-31"), mkPeriod("2025-03-31", { shareCountInput })],
+      config: DEFAULT_CONFIG,
+    });
+    expect(summary.checks.some((c) => c.key === "share-capital-face-value" && c.periodEnd === "2025-03-31")).toBe(false);
+    // A reported count is still tied out.
+    const reported = evaluateReconciliationResiduals({
+      recastData: [mkPeriod("2024-03-31"), mkPeriod("2025-03-31", { shareCountInput: { ...shareCountInput, endPeriodSharesFromCapital: false } })],
+      config: DEFAULT_CONFIG,
+    });
+    expect(reported.checks.find((c) => c.key === "share-capital-face-value" && c.periodEnd === "2025-03-31")?.status).toBe("confirmed");
+  });
+
   it("skips recast-ta-vs-raw honestly when a reported asset subtotal is absent", () => {
     // When either subtotal is missing the check cannot run — it must be ABSENT,
     // not silently 'confirmed'. This is the honesty guard: a company that omits
