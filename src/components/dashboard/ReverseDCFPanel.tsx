@@ -20,6 +20,12 @@ const verdictLabel: Record<string, string> = {
 
 const pct = (v: number) => `${(v * 100).toFixed(1)}%`;
 const dollar = (v: number) => `₹${v.toFixed(0)}`;
+/** A span in the largest unit that reads as at least one: years, months or days. */
+const span = (years: number) => years >= 1
+  ? `${years.toFixed(1)} years`
+  : years * 12 >= 1
+    ? `${Math.round(years * 12)} month${Math.round(years * 12) === 1 ? '' : 's'}`
+    : `${Math.max(1, Math.round(years * 365.25))} day${Math.max(1, Math.round(years * 365.25)) === 1 ? '' : 's'}`;
 
 export default function ReverseDCFPanel({ reverseDCF }: Props) {
   if (!reverseDCF) return null;
@@ -27,7 +33,7 @@ export default function ReverseDCFPanel({ reverseDCF }: Props) {
   const badge = verdictStyle[r.verdict] ?? verdictStyle.reasonable;
 
   const gaps = [
-    { label: 'Growth', implied: r.impliedGrowth, hist: r.historicalGrowth, gap: r.growthGap, saturated: r.saturated?.impliedGrowth ?? false },
+    { label: r.historicalGrowthBasis === 'noa' ? 'Growth (NOA)' : 'Growth (sales)', implied: r.impliedGrowth, hist: r.historicalGrowth, gap: r.growthGap, saturated: r.saturated?.impliedGrowth ?? false },
     { label: 'RNOA', implied: r.impliedRNOA, hist: r.historicalRNOA, gap: r.rnoaGap, saturated: r.saturated?.impliedRNOA ?? false },
   ];
 
@@ -40,6 +46,12 @@ export default function ReverseDCFPanel({ reverseDCF }: Props) {
   ] as const;
 
   const decomp = r.priceDecomposition;
+  // The parts are values at the latest year-end, so they split the price
+  // brought back to that date, not the price as quoted months later.
+  const decompPrice = r.priceAtValuationDate;
+  const priceLabel = r.yearsToPriceDate > 0
+    ? `₹${decompPrice.toFixed(2)} at the year-end, from ₹${r.marketPrice.toFixed(2)} quoted ${span(r.yearsToPriceDate)} later`
+    : `₹${decompPrice.toFixed(2)}`;
   // The bar draws the price as three parts, so it is drawn only when they are
   // one: neither of the first two below zero, and the two together no more
   // than the price. Otherwise the long-term part is not zero but negative (the
@@ -108,11 +120,11 @@ export default function ReverseDCFPanel({ reverseDCF }: Props) {
       {/* Price Decomposition Bar */}
       {!splitsPrice ? (
         <div className="text-xs text-slate-500 dark:text-slate-400">
-          <p className="mb-1">Price Decomposition (₹{r.marketPrice.toFixed(2)})</p>
+          <p className="mb-1">Price Decomposition ({priceLabel})</p>
           <p>
             No growth <span className="text-slate-800 dark:text-slate-200 font-medium">{dollar(decomp.noGrowthValue)}</span>
             {" · "}five years of growth at the historical rate <span className="text-slate-800 dark:text-slate-200 font-medium">{dollar(decomp.nearTermGrowth)}</span>
-            {" · "}remainder <span className="text-slate-800 dark:text-slate-200 font-medium">{dollar(r.marketPrice - decomp.noGrowthValue - decomp.nearTermGrowth)}</span>
+            {" · "}remainder <span className="text-slate-800 dark:text-slate-200 font-medium">{dollar(decompPrice - decomp.noGrowthValue - decomp.nearTermGrowth)}</span>
           </p>
           <p className="mt-1">
             {decomp.nearTermGrowth < 0
@@ -124,7 +136,7 @@ export default function ReverseDCFPanel({ reverseDCF }: Props) {
         </div>
       ) : (
       <div>
-        <p className="text-xs text-slate-500 mb-1">Price Decomposition (₹{r.marketPrice.toFixed(2)})</p>
+        <p className="text-xs text-slate-500 mb-1">Price Decomposition ({priceLabel})</p>
         <div className="flex h-5 rounded overflow-hidden text-[10px] font-medium">
           <div className="bg-slate-600 flex items-center justify-center text-slate-800 dark:text-slate-200" style={{ width: `${decomp.noGrowthPct * 100}%` }}>
             {(decomp.noGrowthPct * 100).toFixed(0)}%
@@ -143,6 +155,7 @@ export default function ReverseDCFPanel({ reverseDCF }: Props) {
       )}
 
       {/* Sensitivity */}
+      <p className="text-[10px] text-slate-500 dark:text-slate-400">Value per share at each growth rate, at the year-end{r.yearsToPriceDate > 0 ? ` (the quoted price is ${span(r.yearsToPriceDate)} later)` : ''}</p>
       <div className="grid grid-cols-5 gap-1 text-center text-[10px]">
         {sens.map(([label, price]) => (
           <div key={label} className="bg-slate-100 dark:bg-slate-800 rounded p-1">

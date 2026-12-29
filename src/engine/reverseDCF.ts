@@ -19,12 +19,14 @@
  */
 
 import type { RecastPeriod } from "./types";
+import { discountPriceToValuationDate, yearsBetween } from "./valuationCommandCenter/helpers";
+import { periodMonths } from "./valuationBasis/periodLength";
 
 // ─── Types ─────────────────────────────────────────────────────────────────
 
 export interface ReverseDCFResult {
   // Core implied expectations
-  impliedGrowth: number;            // NOA growth rate priced in
+  impliedGrowth: number;            // ReOI growth priced in (sales growth at constant RNOA and turnover)
   impliedRNOA: number;              // steady-state RNOA priced in
   impliedFade: number;              // ω priced in
   impliedCAP: number;               // competitive advantage period (years)
@@ -42,7 +44,9 @@ export interface ReverseDCFResult {
   };
 
   // Reality check
-  historicalGrowth: number;         // actual median NOA growth (last 5Y)
+  historicalGrowth: number;         // actual median growth (last 5Y), of annualised sales where filed
+  /** What `historicalGrowth` measures: sales, or NOA when no sales are filed. */
+  historicalGrowthBasis: "sales" | "noa";
   historicalRNOA: number;           // actual latest RNOA
   sustainableGrowth: number;        // max self-financeable growth
 
@@ -71,7 +75,15 @@ export interface ReverseDCFResult {
   };
 
   // Inputs
+  /** The price as quoted, at its own date. */
   marketPrice: number;
+  /**
+   * The price brought back to the latest period's end, where the solvers set it
+   * against that period's fundamentals; the quoted price when it is undated.
+   */
+  priceAtValuationDate: number;
+  /** Years from the latest period's end to the price's date; 0 when undated. */
+  yearsToPriceDate: number;
   costOfCapital: number;
   omega: number;
 
@@ -79,10 +91,49 @@ export interface ReverseDCFResult {
   narrative: string;
 }
 
+/** When the price was quoted, so it can be set against the fundamentals at their own date. */
+export interface ReverseDcfPriceDate {
+  /** Years from the latest period's end to the price's date. */
+  readonly years: number;
+  /** The rate the price is carried back at: the cost of equity. */
+  readonly ke: number;
+  /** Distributions per share paid in each year between, oldest first. */
+  readonly dividendsPerShare: readonly number[];
+}
+
+/**
+ * The date terms for a price quoted after the latest period's end. With no
+ * forecast to read distributions from, each year between pays what the latest
+ * year did: CNI less the growth in CSE (dividends and buybacks, less shares
+ * issued), per share of the count the price is quoted on, and never below zero.
+ * Undefined when the price has no date of its own or is not after the year-end.
+ */
+export function reverseDcfPriceDate(
+  data: readonly RecastPeriod[],
+  priceAsOf: string | null | undefined,
+  sharesOutstanding: number | null | undefined,
+  ke: number,
+): ReverseDcfPriceDate | undefined {
+  const latest = data.at(-1);
+  if (!latest || priceAsOf == null || sharesOutstanding == null || !(sharesOutstanding > 0) || !Number.isFinite(ke)) return undefined;
+  const years = yearsBetween(latest.period_end, priceAsOf.slice(0, 10));
+  if (!(years > 0)) return undefined;
+  const prior = data.at(-2);
+  const perShare = prior ? (latest.is.CNI - (latest.bs.CSE - prior.bs.CSE)) / sharesOutstanding : 0;
+  const distribution = Number.isFinite(perShare) ? Math.max(0, perShare) : 0;
+  return { years, ke, dividendsPerShare: Array.from({ length: Math.ceil(years) }, () => distribution) };
+}
+
 // ─── Core Implementation ───────────────────────────────────────────────────
 
 /**
  * Run full reverse DCF analysis.
+ *
+ * The solvers read the latest period's NOA, CSE and RNOA, so the price is first
+ * brought back to that period's end (`discountPriceToValuationDate`, as the
+ * command center's reverse DCF does since #576). Set against today's price
+ * unadjusted, a year-end eighteen months old reads the market as wanting about
+ * a sixth more than it does.
  */
 export function computeReverseDCF(
   data: RecastPeriod[],
@@ -90,6 +141,7 @@ export function computeReverseDCF(
   omega: number,
   marketPricePerShare: number,
   sharesOutstanding: number,  // in crores
+  priceDate?: ReverseDcfPriceDate,
 ): ReverseDCFResult | null {
   if (data.length < 4 || marketPricePerShare <= 0 || sharesOutstanding <= 0) return null;
   if (!Number.isFinite(costOfCapital) || !Number.isFinite(omega)) return null;
@@ -127,16 +179,36 @@ export function computeReverseDCF(
   const r = (kwStructural != null && Number.isFinite(kwStructural) && kwStructural > 0)
     ? kwStructural
     : costOfCapital;
-  const marketCap = marketPricePerShare * sharesOutstanding;
-  const equityValue = marketCap; // what the market says equity is worth
+  const yearsToPriceDate = priceDate != null && Number.isFinite(priceDate.years) && priceDate.years > 0 ? priceDate.years : 0;
+  const priceAtValuationDate = yearsToPriceDate > 0
+    ? discountPriceToValuationDate(marketPricePerShare, priceDate!.ke, yearsToPriceDate, priceDate!.dividendsPerShare)
+    : marketPricePerShare;
+  if (priceAtValuationDate == null || !Number.isFinite(priceAtValuationDate) || priceAtValuationDate <= 0) return null;
+  const equityValue = priceAtValuationDate * sharesOutstanding; // what the market says equity was worth at the year-end
 
-  // ── Historical growth (median of last 5Y NOA growth) ──
-  const growthRates: number[] = [];
-  for (let i = Math.max(1, data.length - 5); i < data.length; i++) {
-    const cur = data[i]!.bs?.NOA ?? 0;
-    const prev = data[i - 1]!.bs?.NOA ?? 0;
-    if (prev > 0 && cur > 0) growthRates.push((cur - prev) / prev);
-  }
+  // ── Historical growth (median of last 5Y sales growth) ──
+  // Sales, not NOA. NOA can be small beside sales (negative working capital),
+  // and its growth then measures the base, not the business: Nestlé's NOA went
+  // from ₹1,363 Cr to ₹5,845 Cr in two years and read as 97% a year, which
+  // made five years of near-term growth ₹4,257 a share, 3.3× its price. At constant RNOA and turnover, sales
+  // grow as NOA and ReOI do, which is the growth the solvers price. Sales are a
+  // flow, so each year's is restated to twelve months first (periodMonths):
+  // Nestlé's 15-month FY2024 read as +44% and then −17% into FY2025. With no
+  // sales filed, NOA growth stands in, and the result says so.
+  const months = periodMonths(data);
+  const annualSales = (period: RecastPeriod) => (period.is?.Sales ?? 0) * 12 / (months.get(period.period_end) ?? 12);
+  const medianGrowth = (read: (period: RecastPeriod) => number): number[] => {
+    const rates: number[] = [];
+    for (let i = Math.max(1, data.length - 5); i < data.length; i++) {
+      const cur = read(data[i]!);
+      const prev = read(data[i - 1]!);
+      if (prev > 0 && cur > 0) rates.push((cur - prev) / prev);
+    }
+    return rates;
+  };
+  const salesRates = medianGrowth(annualSales);
+  const historicalGrowthBasis: ReverseDCFResult["historicalGrowthBasis"] = salesRates.length > 0 ? "sales" : "noa";
+  const growthRates = salesRates.length > 0 ? salesRates : medianGrowth((period) => period.bs?.NOA ?? 0);
   growthRates.sort((a, b) => a - b);
   const historicalGrowth = growthRates.length > 0
     ? growthRates[Math.floor(growthRates.length / 2)]!
@@ -190,7 +262,7 @@ export function computeReverseDCF(
   // ── Multi-horizon decomposition ──
   const nearTermValue = computeNearTermGrowthValue(noa, rnoa, r, historicalGrowth, 5);
   const nearTermPerShare = nearTermValue / sharesOutstanding;
-  const longTermPerShare = marketPricePerShare - epvPerShare - nearTermPerShare;
+  const longTermPerShare = priceAtValuationDate - epvPerShare - nearTermPerShare;
 
   // ── Saturation flags ──
   // Solvers use bisection with hard upper bounds. When the implied value
@@ -212,9 +284,9 @@ export function computeReverseDCF(
     noGrowthValue: epvPerShare,
     nearTermGrowth: nearTermPerShare,
     longTermGrowth: Math.max(0, longTermPerShare),
-    noGrowthPct: epvPerShare / marketPricePerShare,
-    nearTermPct: nearTermPerShare / marketPricePerShare,
-    longTermPct: Math.max(0, longTermPerShare) / marketPricePerShare,
+    noGrowthPct: epvPerShare / priceAtValuationDate,
+    nearTermPct: nearTermPerShare / priceAtValuationDate,
+    longTermPct: Math.max(0, longTermPerShare) / priceAtValuationDate,
   };
 
   // ── Sensitivity table ──
@@ -236,6 +308,7 @@ export function computeReverseDCF(
     impliedCAP,
     saturated,
     historicalGrowth,
+    historicalGrowthBasis,
     historicalRNOA: rnoa,
     sustainableGrowth,
     growthGap,
@@ -244,6 +317,8 @@ export function computeReverseDCF(
     priceDecomposition,
     sensitivity,
     marketPrice: marketPricePerShare,
+    priceAtValuationDate,
+    yearsToPriceDate,
     costOfCapital: r,
     omega,
     narrative,
