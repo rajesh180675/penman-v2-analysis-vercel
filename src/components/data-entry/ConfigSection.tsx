@@ -145,6 +145,8 @@ export default function ConfigSection({
                 onChange={(e) => onConfigChange({
                   ...config,
                   sector_template: e.target.value as EngineConfig["sector_template"],
+                  // Chosen here, it is the user's, whatever the library declared.
+                  sector_template_source: undefined,
                 })}
                 className="px-3 py-1.5 border border-slate-300 rounded-lg text-sm bg-white"
               >

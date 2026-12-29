@@ -115,8 +115,13 @@ const MIN_CONSOLIDATED_YEARS = 3;
  */
 const LIBRARY_CONTENT_CLASS = "confidential-financial-statements";
 
-export function configForCompany(company: Pick<LibraryCompany, "ticker" | "type">): EngineConfig {
-  return { ...DEFAULT_CONFIG, company_type: company.type, ticker: company.ticker };
+export function configForCompany(company: Pick<LibraryCompany, "ticker" | "type" | "sectorTemplate">): EngineConfig {
+  return {
+    ...DEFAULT_CONFIG,
+    company_type: company.type,
+    ticker: company.ticker,
+    ...(company.sectorTemplate ? { sector_template: company.sectorTemplate, sector_template_source: "library" as const } : {}),
+  };
 }
 
 /**

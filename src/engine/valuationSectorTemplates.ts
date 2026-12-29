@@ -279,6 +279,8 @@ export function resolveValuationSectorTemplate(
   data: RecastPeriod[],
   preferredTemplate: ValuationSectorTemplate | null | undefined,
   companyType?: CompanyType | null | undefined,
+  /** Who set preferredTemplate: the library registry, or (absent) the user. */
+  declaredBy?: "library" | null | undefined,
 ) {
   const latest = data[data.length - 1]!;
   const companyTypeTemplate = preferredTemplate == null || preferredTemplate === "auto"
@@ -290,6 +292,6 @@ export function resolveValuationSectorTemplate(
   const template = VALUATION_SECTOR_TEMPLATES[resolvedId];
   return {
     template,
-    source: preferredTemplate && preferredTemplate !== "auto" ? "user" : companyTypeTemplate ? "company-type" : "auto",
+    source: preferredTemplate && preferredTemplate !== "auto" ? (declaredBy ?? "user") : companyTypeTemplate ? "company-type" : "auto",
   } as const;
 }

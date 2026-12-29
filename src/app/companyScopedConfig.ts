@@ -42,6 +42,8 @@ export const COMPANY_SCOPED_CONFIG_KEYS = [
   "ev_ebitda_peers",
   // An explicitly chosen sector template is a judgment about ONE issuer.
   "sector_template",
+  // Who set it travels with it: reset together, or a user's later choice reads as the library's.
+  "sector_template_source",
 ] as const satisfies readonly (keyof EngineConfig)[];
 
 function resetKey<K extends keyof EngineConfig>(config: EngineConfig, key: K): void {

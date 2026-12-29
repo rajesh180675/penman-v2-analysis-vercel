@@ -1,3 +1,5 @@
+import { VALUATION_SECTOR_TEMPLATES } from "../../engine/valuationSectorTemplates";
+import type { ValuationSectorTemplate } from "../../engine/types";
 export interface LibraryCompany {
   /** Folder name in public/data/companies/ */
   folder: string;
@@ -9,6 +11,12 @@ export interface LibraryCompany {
   sector: string;
   /** Type for routing/architecture */
   type: LibraryCompanyType;
+  /**
+   * The valuation sector template the company's business takes, where its
+   * type does not set one (industrial, conglomerate). Absent, the engine
+   * infers one from ratios, which read L&T as retail and ITC as commodities.
+   */
+  sectorTemplate?: Exclude<ValuationSectorTemplate, "auto"> | undefined;
   /** One-line description */
   description: string;
   /** Visual identifier emoji */
@@ -131,6 +139,18 @@ export function parseLibraryCompanyRegistry(data: unknown): { companies: Library
     folders.add(folder);
     tickers.add(ticker);
 
+    // A template the engine does not define is reported and dropped: the
+    // company still loads, on its type's template or the inferred one.
+    // Own keys only: "constructor" is `in` every object.
+    let sectorTemplate: LibraryCompany["sectorTemplate"];
+    if (record.sectorTemplate !== undefined) {
+      if (typeof record.sectorTemplate === "string" && Object.prototype.hasOwnProperty.call(VALUATION_SECTOR_TEMPLATES, record.sectorTemplate)) {
+        sectorTemplate = record.sectorTemplate as LibraryCompany["sectorTemplate"];
+      } else {
+        errors.push(`registry[${index}].sectorTemplate is not a template: ${String(record.sectorTemplate)}`);
+      }
+    }
+
     const sidecarRecord = asRecord(record.sidecarBlobs);
     companies.push({
       folder,
@@ -138,6 +158,7 @@ export function parseLibraryCompanyRegistry(data: unknown): { companies: Library
       ticker,
       sector: (record.sector as string).trim(),
       type,
+      sectorTemplate,
       description: (record.description as string).trim(),
       emoji: (record.emoji as string).trim(),
       showcaseFor: optionalString(record.showcaseFor),

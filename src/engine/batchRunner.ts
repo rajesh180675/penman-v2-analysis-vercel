@@ -38,6 +38,20 @@ export interface BatchCompanyInput {
   blobUrl?: string | null | undefined;
   standaloneBlobUrl?: string | null | undefined;
   qualityIndicatorsBlobUrl?: string | null | undefined;
+  /** The valuation sector template the library declares for the company; absent when it declares none. */
+  sectorTemplate?: Exclude<NonNullable<EngineConfig["sector_template"]>, "auto"> | undefined;
+}
+
+/**
+ * The template fields a library company's config carries: its declaration,
+ * marked as the library's, or none (the engine then resolves one).
+ */
+export function declaredTemplateConfig(
+  sectorTemplate: BatchCompanyInput["sectorTemplate"],
+): Pick<EngineConfig, "sector_template" | "sector_template_source"> {
+  return sectorTemplate
+    ? { sector_template: sectorTemplate, sector_template_source: "library" }
+    : { sector_template: undefined, sector_template_source: undefined };
 }
 
 export interface BatchRunResult {
@@ -97,6 +111,7 @@ function buildCompanyConfig(baseConfig: EngineConfig, input: BatchCompanyInput, 
     quality_indicators_blob_url: qualityBlobUrl ?? undefined,
     market_data_symbol: input.ticker,
     market_data_provider: baseConfig.market_data_provider ?? "nse",
+    ...declaredTemplateConfig(input.sectorTemplate),
   };
 }
 

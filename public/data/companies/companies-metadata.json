@@ -116,6 +116,7 @@
     "ticker": "ITC",
     "sector": "FMCG / Cigarettes",
     "type": "conglomerate",
+    "sectorTemplate": "consumer-staples",
     "description": "Diversified conglomerate — cigarettes, FMCG, hotels, paper, agri",
     "emoji": "🚬",
     "showcaseFor": "SOTP valuation across multiple segments"
@@ -144,6 +145,7 @@
     "name": "Larsen & Toubro",
     "sector": "Infrastructure / Engineering",
     "type": "conglomerate",
+    "sectorTemplate": "industrials",
     "description": "Engineering conglomerate — infra, defence, IT, financial services",
     "emoji": "🏗️"
   },
@@ -172,6 +174,7 @@
     "name": "Maruti Suzuki",
     "sector": "Automobiles",
     "type": "industrial",
+    "sectorTemplate": "industrials",
     "description": "India's largest passenger vehicle manufacturer",
     "emoji": "🚗"
   },
