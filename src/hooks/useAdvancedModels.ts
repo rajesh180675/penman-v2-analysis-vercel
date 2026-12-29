@@ -29,6 +29,8 @@ export interface AdvancedModelsResult {
    * fundamentals: the quote, and the quote brought back to that year-end.
    */
   priceBasis: PriceBasis | null;
+  /** The price basis the conglomerate discount used: null when its segments are not of the recast's latest year, and it took the quote. */
+  segmentPriceBasis: PriceBasis | null;
 }
 
 interface Props {
@@ -126,11 +128,18 @@ export default function useAdvancedModels({ data, config, segmentData, marketDat
     [data, costOfCapital, omega, yearEndPrice, sharesOut],
   );
 
+  // The segment values are the segment file's latest year, which need not be
+  // the recast's. Only when it is does the year-end price set against them;
+  // otherwise the quote is used as it is, and the panel adds no date note.
+  const segmentsAtYearEnd = bizSegments != null && data.length > 0
+    && bizSegments.years[0]?.replace(/\D/g, "") === data[data.length - 1]!.period_end.slice(0, 4);
+  const segmentPriceBasis = segmentsAtYearEnd ? priceBasis : null;
+  const segmentPrice = segmentPriceBasis?.yearEnd ?? price;
   const conglomerateDiscount = useMemo(
-    () => bizSegments && yearEndPrice != null && sharesOut != null && sharesOut > 0
-      ? measureConglomerateDiscount(bizSegments, yearEndPrice, sharesOut)
+    () => bizSegments && segmentPrice != null && sharesOut != null && sharesOut > 0
+      ? measureConglomerateDiscount(bizSegments, segmentPrice, sharesOut)
       : null,
-    [bizSegments, yearEndPrice, sharesOut],
+    [bizSegments, segmentPrice, sharesOut],
   );
 
   const regimeValuation = useMemo(
@@ -153,5 +162,6 @@ export default function useAdvancedModels({ data, config, segmentData, marketDat
     mertonCredit,
     regimeValuation,
     priceBasis,
+    segmentPriceBasis,
   };
 }

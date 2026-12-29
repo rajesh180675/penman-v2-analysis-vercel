@@ -134,9 +134,10 @@ export function reverseDcfPriceDate(
  * RNOA and turnover, sales grow as NOA and ReOI do. Sales are a flow, so each
  * year's is restated to twelve months first (periodMonths): Nestlé's 15-month
  * FY2024 read as +44% and then −17% into FY2025. With no sales filed, NOA
- * growth stands in, and `basis` says so. No usable pair at all is 0.
+ * growth stands in, and `basis` says so. No usable pair at all is 0, with
+ * `samples` 0 so a caller can choose its own fallback.
  */
-export function medianHistoricalGrowth(data: readonly RecastPeriod[]): { growth: number; basis: "sales" | "noa" } {
+export function medianHistoricalGrowth(data: readonly RecastPeriod[]): { growth: number; basis: "sales" | "noa"; samples: number } {
   const months = periodMonths(data);
   const annualSales = (period: RecastPeriod) => (period.is?.Sales ?? 0) * 12 / (months.get(period.period_end) ?? 12);
   const rates = (read: (period: RecastPeriod) => number): number[] => {
@@ -151,7 +152,7 @@ export function medianHistoricalGrowth(data: readonly RecastPeriod[]): { growth:
   const salesRates = rates(annualSales);
   const basis = salesRates.length > 0 ? "sales" : "noa";
   const chosen = (salesRates.length > 0 ? salesRates : rates((period) => period.bs?.NOA ?? 0)).sort((a, b) => a - b);
-  return { growth: chosen.length > 0 ? chosen[Math.floor(chosen.length / 2)]! : 0, basis };
+  return { growth: chosen.length > 0 ? chosen[Math.floor(chosen.length / 2)]! : 0, basis, samples: chosen.length };
 }
 
 /** A quoted price and the same price at the latest year-end, which the classic market-facing models set against that year-end's fundamentals. */

@@ -71,7 +71,7 @@ export default function PenmanExpectedReturnPanel({ penmanReturn, accountingAnch
           </div>
           <div className="flex justify-between text-[10px] text-slate-500">
             <span>Intrinsic ₹{aa.layers.totalIntrinsic.toFixed(0)}</span>
-            <span>Market ₹{aa.marketPrice.toFixed(0)}</span>
+            <span>{priceBasis && priceBasis.yearsToPriceDate > 0 ? 'Market at year-end' : 'Market'} ₹{aa.marketPrice.toFixed(0)}</span>
           </div>
         </div>
       )}

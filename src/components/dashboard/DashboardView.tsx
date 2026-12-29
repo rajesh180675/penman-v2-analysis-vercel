@@ -446,7 +446,7 @@ export default function DashboardView({ data, config, traceability = null, ratio
             <PenmanExpectedReturnPanel penmanReturn={advanced.penmanReturn} accountingAnchor={advanced.accountingAnchor} priceBasis={advanced.priceBasis} />
             <ReverseDCFPanel reverseDCF={advanced.reverseDCF} />
             <FadeRatePanel fadeRate={advanced.fadeRate} />
-            <AdvancedSegmentPanel segmentRNOA={advanced.segmentRNOA} capitalAllocation={advanced.capitalAllocation} conglomerateDiscount={advanced.conglomerateDiscount} priceBasis={advanced.priceBasis} />
+            <AdvancedSegmentPanel segmentRNOA={advanced.segmentRNOA} capitalAllocation={advanced.capitalAllocation} conglomerateDiscount={advanced.conglomerateDiscount} priceBasis={advanced.segmentPriceBasis} />
           </div>
         </EvidenceItem>
       </EvidenceRail>

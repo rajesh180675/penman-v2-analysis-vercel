@@ -117,5 +117,14 @@ describe("penmanExpectedReturn", () => {
     const noa = computePenmanExpectedReturn(base, 0.12, 0.6, 50, 10);
     expect(noa!.growthBasis).toBe("noa");
     expect(noa!.growth).toBe(0.25);
+    expect(sales!.narrative).toContain("8.0% sales growth");
+    expect(noa!.narrative).toContain("25.0% NOA expansion");
+  });
+
+  it("keeps the latest year's NOA growth when no pair can be read, as before", () => {
+    // No sales, and NOA turns negative in the latest year: no positive pair.
+    const periods = buildRecastForPER(0.20, [-300, -200, 1000, -200], 1000, -500);
+    const result = computePenmanExpectedReturn(periods, 0.12, 0.6, 150, 10);
+    expect(result!.growth).toBe(-0.05);
   });
 });
