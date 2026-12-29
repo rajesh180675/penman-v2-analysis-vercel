@@ -60,6 +60,7 @@ export function PeersSection({
   peers,
   peerRuns,
   onLoadPeers,
+  asOf = null,
 }: {
   company: LibraryCompany;
   result: LegacyAnalysisRunExecutionResult;
@@ -67,6 +68,8 @@ export function PeersSection({
   /** Null until the reader asks for the comparison. */
   peerRuns: ReadonlyMap<string, CompanyRunState> | null;
   onLoadPeers: () => void;
+  /** The as-of date of the view; the peers are run as of it too. */
+  asOf?: string | null;
 }) {
   if (peers.length === 0) {
     return <Withheld reason={`No other ${company.type} company in the library to compare with.`} />;
@@ -79,7 +82,7 @@ export function PeersSection({
     <div className="wb-surface overflow-x-auto rounded-xl border p-4 shadow-sm">
       <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">{company.name} and its {company.type} peers</h2>
       <p className="mt-1 text-xs text-slate-500">
-        {peers.length} peer{peers.length === 1 ? "" : "s"} from the library, latest reported year, on the reformulated basis. Each peer is a full analysis run.
+        {peers.length} peer{peers.length === 1 ? "" : "s"} from the library, {asOf ? <>each as of <strong>{asOf}</strong> like the company: its latest year ending on or before it, no market price</> : "latest reported year"}, on the reformulated basis. Each peer is a full analysis run.
       </p>
       {!peerRuns && (
         <button type="button" onClick={onLoadPeers} className="mt-3 rounded-md border border-slate-300 px-3 py-1.5 text-sm hover:border-slate-400 dark:border-slate-600">

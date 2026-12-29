@@ -47,7 +47,7 @@ export function NextApp() {
     [company, registry, companies],
   );
   const [peersRequestedFor, setPeersRequestedFor] = useState<string | null>(null);
-  const peerRuns = usePeerRuns(peers, route.space === "case" && company != null && peersRequestedFor === company.folder);
+  const peerRuns = usePeerRuns(peers, route.space === "case" && company != null && peersRequestedFor === company.folder, route.space === "case" ? route.asOf : null);
 
   return (
     <div className="min-h-screen bg-slate-50 text-slate-900 dark:bg-slate-950 dark:text-slate-100">
