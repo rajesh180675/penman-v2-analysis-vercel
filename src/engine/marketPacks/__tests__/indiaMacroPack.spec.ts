@@ -33,8 +33,8 @@ describe("INDIA_MACRO_PACK — shape and units", () => {
     // Pinned so a refresh is a visible, deliberate edit rather than drift.
     expect(INDIA_MACRO_PACK.riskFreeRate!.value).toBe(0.0727);
     expect(INDIA_MACRO_PACK.riskFreeRate!.asOf).toBe("2026-12-24");
-    expect(INDIA_MACRO_PACK.equityRiskPremium!.value).toBe(0.0708);
-    expect(INDIA_MACRO_PACK.equityRiskPremium!.asOf).toBe("2026-01-05");
+    expect(INDIA_MACRO_PACK.equityRiskPremium!.value).toBe(0.0692);
+    expect(INDIA_MACRO_PACK.equityRiskPremium!.asOf).toBe("2026-07-09");
   });
 
   it("attributes the risk-free rate to where it actually came from", () => {
@@ -49,20 +49,20 @@ describe("INDIA_MACRO_PACK — shape and units", () => {
   });
 
   it("records the ERP construction and its basis", () => {
-    // 7.08% is not a primitive observation, it is 4.23% + 2.85%. If the source
-    // string loses that, a reviewer cannot tell it apart from the 5.23%
+    // 6.92% is not a primitive observation, it is 4.20% + 2.72%. If the source
+    // string loses that, a reviewer cannot tell it apart from the 5.32%
     // CDS-based alternative in the same table.
-    expect(INDIA_MACRO_PACK.equityRiskPremium!.source).toMatch(/4\.23/);
-    expect(INDIA_MACRO_PACK.equityRiskPremium!.source).toMatch(/2\.85/);
+    expect(INDIA_MACRO_PACK.equityRiskPremium!.source).toMatch(/4\.20/);
+    expect(INDIA_MACRO_PACK.equityRiskPremium!.source).toMatch(/2\.72/);
     expect(INDIA_MACRO_PACK.equityRiskPremium!.source).toMatch(/Damodaran/i);
     expect(INDIA_ERP_BASIS).toBe("ratings-based");
   });
 
   it("carries the sovereign default spread from the same Damodaran table as the ERP", () => {
-    // The CRP (2.85%) prices India's default risk; the gross G-Sec yield does
+    // The CRP (2.72%) prices India's default risk; the gross G-Sec yield does
     // too. Damodaran nets this spread from the yield; without it every ke
     // counted India's default risk twice.
-    expect(INDIA_MACRO_PACK.sovereignDefaultSpread!.value).toBe(0.0187);
+    expect(INDIA_MACRO_PACK.sovereignDefaultSpread!.value).toBe(0.0175);
     expect(INDIA_MACRO_PACK.sovereignDefaultSpread!.asOf).toBe(INDIA_MACRO_PACK.equityRiskPremium!.asOf);
     expect(INDIA_MACRO_PACK.sovereignDefaultSpread!.source).toMatch(/Damodaran/);
     expect(INDIA_MACRO_PACK.sovereignDefaultSpread!.source).toMatch(/Baa3/);
