@@ -181,6 +181,8 @@ describe("EV/EBITDA cross-check", () => {
     const fromPeers = computeEvEbitdaCrossCheck(period, peers);
     expect(fromPeers.equityFromMedian).toBeCloseTo(1490, 6);
     expect(fromPeers.equityFromP25).toBeCloseTo(130 * 11 + 50 - 120, 6);
+    // A valued minority claim, when the caller has one, replaces the book figure.
+    expect(computeEvEbitdaCrossCheck(period, peers, 300).equityFromMedian).toBeCloseTo(1560 + 50 - 300, 6);
   });
 
   it("includes label explaining the cross-check", () => {

@@ -79,6 +79,9 @@ describe("valuation models stage", () => {
     expect(latest.bs.NFO).toBeLessThan(0);
     expect(enterpriseValuePerShare!).toBeLessThan(equityPrice);
     expect(models.reverseDcfMonteCarlo).not.toBeNull();
+    // EV/EBITDA's enterprise adds the same minority claim.
+    expect(models.evEbitda.enterpriseValue).toBeCloseTo(
+      input.priceOnValuationShares! * shares! - input.carvedStake + latest.bs.NFO + (base.valuation.minorityClaim ?? latest.bs.MI), 6);
   });
 
   it("reports no Monte Carlo when net cash exceeds the market value of the equity", () => {

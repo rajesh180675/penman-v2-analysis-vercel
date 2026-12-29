@@ -149,7 +149,10 @@ export function computePenmanExpectedReturn(
   const normalizedNOPAT = rnoa * noaCurrent;
   const epv = costOfCapital > 0 ? normalizedNOPAT / costOfCapital : 0;
   const nfo = latest.bs?.NFO ?? 0;
-  const epvEquity = epv - nfo;
+  // NOA carries the minority's share (NOA = CSE + NFO + MI), so the operating
+  // value reaches the common shareholders after net debt and the minority claim.
+  const mi = Number.isFinite(latest.bs?.MI) ? latest.bs.MI : 0;
+  const epvEquity = epv - nfo - mi;
   const epvPerShare = sharesOutstanding > 0 ? epvEquity / sharesOutstanding : 0;
 
   const growthPremium = marketPricePerShare - epvPerShare;

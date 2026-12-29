@@ -48,6 +48,8 @@ export interface EvEbitdaCrossCheck {
 export function computeEvEbitdaCrossCheck(
   latest: RecastPeriod,
   peers?: EvEbitdaPeerContext[] | undefined,
+  /** The minority claim the equity bridge subtracts; book minority interest when absent. */
+  minorityClaim?: number | null | undefined,
 ): EvEbitdaCrossCheck {
   const ebitda = latest.cf.EBITDA ?? 0;
   const nfo = latest.bs.NFO;
@@ -86,7 +88,9 @@ export function computeEvEbitdaCrossCheck(
   // with net debt (NOA = CSE + NFO + MI). Plus any carved lending-arm stake:
   // the multiple prices the industrial EBITDA only.
   const stake = latest.bs.CarvedArmStakeValue ?? 0;
-  const minorityInterest = Number.isFinite(latest.bs.MI) ? latest.bs.MI : 0;
+  const minorityInterest = minorityClaim != null && Number.isFinite(minorityClaim)
+    ? minorityClaim
+    : Number.isFinite(latest.bs.MI) ? latest.bs.MI : 0;
   const equityFromMedian = evFromMedian != null ? evFromMedian - nfo - minorityInterest + stake : null;
   const equityFromP25 = evFromP25 != null ? evFromP25 - nfo - minorityInterest + stake : null;
   const equityFromP75 = evFromP75 != null ? evFromP75 - nfo - minorityInterest + stake : null;

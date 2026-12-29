@@ -125,9 +125,12 @@ export function runValuationModels(input: ValuationModelsInput) {
   // base card's valuation settled on, as the cash DCF is (S-9.4C).
   const { sotpResult, conglomerateAssessment } = buildSotpAssessment(segmentData ?? null, config, latest, baseCard?.assumptions.kw ?? kwBase);
 
-  const evEbitda = computeEvEbitdaCrossCheck(latest, config.ev_ebitda_peers ?? []);
+  // The minority claim the cash DCF's bridge subtracts, and the Monte Carlo's
+  // enterprise below adds: one claim for every enterprise value on the page.
+  const minorityClaim = baseCard?.valuation.minorityClaim ?? latest.bs.MI;
+  const evEbitda = computeEvEbitdaCrossCheck(latest, config.ev_ebitda_peers ?? [], minorityClaim);
   const evEbitdaWithMarket = marketPrice != null && shares != null && shares > 0
-    ? updateEvEbitdaWithMarketPrice(evEbitda, priceOnValuationShares! * shares - carvedStake, latest.bs.NFO, latest.bs.MI)
+    ? updateEvEbitdaWithMarketPrice(evEbitda, priceOnValuationShares! * shares - carvedStake, latest.bs.NFO, minorityClaim)
     : evEbitda;
 
   // The Monte Carlo prices FCFF, so against the enterprise at the valuation
@@ -136,7 +139,7 @@ export function runValuationModels(input: ValuationModelsInput) {
   // A non-positive equity price (a carved stake worth the price or more) is
   // no market view of the operations, however much debt they carry.
   const enterpriseValuePerShare = equityPriceAtValuationDate != null && equityPriceAtValuationDate > 0 && shares != null && shares > 0
-    ? equityPriceAtValuationDate + (latest.bs.NFO + (baseCard?.valuation.minorityClaim ?? latest.bs.MI)) / shares
+    ? equityPriceAtValuationDate + (latest.bs.NFO + minorityClaim) / shares
     : null;
   const { workingCapitalGateResult, cleanSurplusResult, damodaranCapmResult, reverseDcfMonteCarloResult } =
     buildClassAModels([...data], config, latest, shares, enterpriseValuePerShare, baseCard?.assumptions.kw ?? kwBase);
