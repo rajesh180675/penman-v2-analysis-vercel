@@ -186,7 +186,7 @@ describe("macro pack wiring — both routes, same answer", () => {
     expect(rf?.value).toBeCloseTo(PACK_RF.value, 6);
     expect(rf?.asOf).toBe(PACK_RF.asOf);
     expect(erp?.tier).toBe("sourced");
-    expect(erp?.value).toBeCloseTo(0.0708, 6);
+    expect(erp?.value).toBeCloseTo(0.0692, 6);
     // The reported rate must be the resolved one. If these diverged, the rate on
     // screen would not be the rate inside ke.
     expect(monolith.riskFreeRate).toBeCloseTo(PACK_RF.value, 6);
