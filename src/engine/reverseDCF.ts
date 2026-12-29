@@ -124,6 +124,58 @@ export function reverseDcfPriceDate(
   return { years, ke, dividendsPerShare: Array.from({ length: Math.ceil(years) }, () => distribution) };
 }
 
+/**
+ * The median growth of the last five years, of sales where they are filed.
+ *
+ * Sales, not NOA. NOA can be small beside sales (negative working capital),
+ * and its growth then measures the base, not the business: Nestlé's NOA went
+ * from ₹1,363 Cr to ₹5,845 Cr in two years and read as 97% a year, which made
+ * five years of near-term growth ₹4,257 a share, 3.3× its price. At constant
+ * RNOA and turnover, sales grow as NOA and ReOI do. Sales are a flow, so each
+ * year's is restated to twelve months first (periodMonths): Nestlé's 15-month
+ * FY2024 read as +44% and then −17% into FY2025. With no sales filed, NOA
+ * growth stands in, and `basis` says so. No usable pair at all is 0.
+ */
+export function medianHistoricalGrowth(data: readonly RecastPeriod[]): { growth: number; basis: "sales" | "noa" } {
+  const months = periodMonths(data);
+  const annualSales = (period: RecastPeriod) => (period.is?.Sales ?? 0) * 12 / (months.get(period.period_end) ?? 12);
+  const rates = (read: (period: RecastPeriod) => number): number[] => {
+    const out: number[] = [];
+    for (let i = Math.max(1, data.length - 5); i < data.length; i++) {
+      const cur = read(data[i]!);
+      const prev = read(data[i - 1]!);
+      if (prev > 0 && cur > 0) out.push((cur - prev) / prev);
+    }
+    return out;
+  };
+  const salesRates = rates(annualSales);
+  const basis = salesRates.length > 0 ? "sales" : "noa";
+  const chosen = (salesRates.length > 0 ? salesRates : rates((period) => period.bs?.NOA ?? 0)).sort((a, b) => a - b);
+  return { growth: chosen.length > 0 ? chosen[Math.floor(chosen.length / 2)]! : 0, basis };
+}
+
+/** A quoted price and the same price at the latest year-end, which the classic market-facing models set against that year-end's fundamentals. */
+export interface PriceBasis {
+  /** The price as quoted. */
+  readonly quoted: number;
+  /** The quote at the latest year-end (`discountPriceToValuationDate` on `reverseDcfPriceDate`'s terms); the quote itself when undated. */
+  readonly yearEnd: number;
+  /** Years from the latest year-end to the quote; 0 when undated. */
+  readonly yearsToPriceDate: number;
+}
+
+/** The price basis for a quote, or null without a usable price. */
+export function yearEndPriceBasis(
+  price: number | null | undefined,
+  terms: ReverseDcfPriceDate | undefined,
+): PriceBasis | null {
+  if (price == null || !Number.isFinite(price)) return null;
+  const yearEnd = terms ? discountPriceToValuationDate(price, terms.ke, terms.years, terms.dividendsPerShare) : price;
+  return yearEnd != null && Number.isFinite(yearEnd)
+    ? { quoted: price, yearEnd, yearsToPriceDate: terms?.years ?? 0 }
+    : null;
+}
+
 // ─── Core Implementation ───────────────────────────────────────────────────
 
 /**
@@ -187,32 +239,7 @@ export function computeReverseDCF(
   const equityValue = priceAtValuationDate * sharesOutstanding; // what the market says equity was worth at the year-end
 
   // ── Historical growth (median of last 5Y sales growth) ──
-  // Sales, not NOA. NOA can be small beside sales (negative working capital),
-  // and its growth then measures the base, not the business: Nestlé's NOA went
-  // from ₹1,363 Cr to ₹5,845 Cr in two years and read as 97% a year, which
-  // made five years of near-term growth ₹4,257 a share, 3.3× its price. At constant RNOA and turnover, sales
-  // grow as NOA and ReOI do, which is the growth the solvers price. Sales are a
-  // flow, so each year's is restated to twelve months first (periodMonths):
-  // Nestlé's 15-month FY2024 read as +44% and then −17% into FY2025. With no
-  // sales filed, NOA growth stands in, and the result says so.
-  const months = periodMonths(data);
-  const annualSales = (period: RecastPeriod) => (period.is?.Sales ?? 0) * 12 / (months.get(period.period_end) ?? 12);
-  const medianGrowth = (read: (period: RecastPeriod) => number): number[] => {
-    const rates: number[] = [];
-    for (let i = Math.max(1, data.length - 5); i < data.length; i++) {
-      const cur = read(data[i]!);
-      const prev = read(data[i - 1]!);
-      if (prev > 0 && cur > 0) rates.push((cur - prev) / prev);
-    }
-    return rates;
-  };
-  const salesRates = medianGrowth(annualSales);
-  const historicalGrowthBasis: ReverseDCFResult["historicalGrowthBasis"] = salesRates.length > 0 ? "sales" : "noa";
-  const growthRates = salesRates.length > 0 ? salesRates : medianGrowth((period) => period.bs?.NOA ?? 0);
-  growthRates.sort((a, b) => a - b);
-  const historicalGrowth = growthRates.length > 0
-    ? growthRates[Math.floor(growthRates.length / 2)]!
-    : 0;
+  const { growth: historicalGrowth, basis: historicalGrowthBasis } = medianHistoricalGrowth(data);
 
   // ── Sustainable growth (self-financing capacity) ──
   const payout = computePayoutRatio(data);

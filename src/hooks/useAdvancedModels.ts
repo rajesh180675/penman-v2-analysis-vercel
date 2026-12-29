@@ -6,7 +6,7 @@ import { analyzeFadeRate, type FadeRateAnalysis } from "../engine/fadeRateEngine
 import { decomposeSegmentRNOA, type SegmentRNOADecomposition } from "../engine/segmentRNOAEngine";
 import { computePenmanExpectedReturn, type PenmanExpectedReturn } from "../engine/penmanExpectedReturn";
 import { computeERI, type ERIResult } from "../engine/earningsReliabilityIndex";
-import { computeReverseDCF, reverseDcfPriceDate, type ReverseDCFResult } from "../engine/reverseDCF";
+import { computeReverseDCF, reverseDcfPriceDate, yearEndPriceBasis, type PriceBasis, type ReverseDCFResult } from "../engine/reverseDCF";
 import { computeAccountingAnchor, type AccountingAnchorResult } from "../engine/accountingAnchor";
 import { analyzeCapitalAllocation, measureConglomerateDiscount, detectTransferPricingDistortion, type CapitalAllocationResult, type ConglomerateDiscountResult, type TransferPricingFlag } from "../engine/capitalAllocationEngine";
 import { computeMertonCredit, computeRegimeConditionalValuation, type MertonCreditResult, type RegimeConditionalResult } from "../engine/mertonRegimeEngine";
@@ -24,6 +24,11 @@ export interface AdvancedModelsResult {
   transferPricing: TransferPricingFlag[];
   mertonCredit: MertonCreditResult | null;
   regimeValuation: RegimeConditionalResult | null;
+  /**
+   * The price the market-facing models set against the latest year-end's
+   * fundamentals: the quote, and the quote brought back to that year-end.
+   */
+  priceBasis: PriceBasis | null;
 }
 
 interface Props {
@@ -87,38 +92,45 @@ export default function useAdvancedModels({ data, config, segmentData, marketDat
   );
 
   // Layer 3: Market-Facing (needs price + shares)
+  // Each of these sets the price against the latest year-end's book, NOA,
+  // RNOA or segment values, so a quoted price is brought back to that date at
+  // ke first, as the command center does (#576). A quote with no date of its
+  // own is dated by when it was fetched (readModel.ts, synthesis.ts). A typed
+  // price (config.market_price) has no date and is used as it is.
+  const priceAsOf = marketData?.price != null ? marketData.priceAsOf ?? marketData.fetchedAt ?? null : null;
+  const priceTerms = useMemo(
+    () => price != null ? reverseDcfPriceDate(data, priceAsOf, sharesOut, costOfCapital) : undefined,
+    [data, price, priceAsOf, sharesOut, costOfCapital],
+  );
+  const priceBasis = useMemo(() => yearEndPriceBasis(price, priceTerms), [price, priceTerms]);
+  const yearEndPrice = priceBasis?.yearEnd ?? null;
+
   const penmanReturn = useMemo(
-    () => price != null && sharesOut != null && sharesOut > 0
-      ? computePenmanExpectedReturn(data, costOfCapital, omega, price, sharesOut)
+    () => yearEndPrice != null && sharesOut != null && sharesOut > 0
+      ? computePenmanExpectedReturn(data, costOfCapital, omega, yearEndPrice, sharesOut)
       : null,
-    [data, costOfCapital, omega, price, sharesOut],
+    [data, costOfCapital, omega, yearEndPrice, sharesOut],
   );
 
-  // The reverse DCF solves the latest year-end's fundamentals for the price, so
-  // a quoted price is brought back to that date at ke first. A quote with no
-  // date of its own is dated by when it was fetched, as the command center
-  // dates it (readModel.ts, synthesis.ts). A typed price (config.market_price)
-  // has no date and is left as it is.
-  const priceAsOf = marketData?.price != null ? marketData.priceAsOf ?? marketData.fetchedAt ?? null : null;
   const reverseDCF = useMemo(
     () => price != null && sharesOut != null && sharesOut > 0
-      ? computeReverseDCF(data, costOfCapital, omega, price, sharesOut, reverseDcfPriceDate(data, priceAsOf, sharesOut, costOfCapital))
+      ? computeReverseDCF(data, costOfCapital, omega, price, sharesOut, priceTerms)
       : null,
-    [data, costOfCapital, omega, price, sharesOut, priceAsOf],
+    [data, costOfCapital, omega, price, sharesOut, priceTerms],
   );
 
   const accountingAnchor = useMemo(
-    () => price != null && sharesOut != null && sharesOut > 0
-      ? computeAccountingAnchor(data, costOfCapital, omega, price, sharesOut)
+    () => yearEndPrice != null && sharesOut != null && sharesOut > 0
+      ? computeAccountingAnchor(data, costOfCapital, omega, yearEndPrice, sharesOut)
       : null,
-    [data, costOfCapital, omega, price, sharesOut],
+    [data, costOfCapital, omega, yearEndPrice, sharesOut],
   );
 
   const conglomerateDiscount = useMemo(
-    () => bizSegments && price != null && sharesOut != null && sharesOut > 0
-      ? measureConglomerateDiscount(bizSegments, price, sharesOut)
+    () => bizSegments && yearEndPrice != null && sharesOut != null && sharesOut > 0
+      ? measureConglomerateDiscount(bizSegments, yearEndPrice, sharesOut)
       : null,
-    [bizSegments, price, sharesOut],
+    [bizSegments, yearEndPrice, sharesOut],
   );
 
   const regimeValuation = useMemo(
@@ -140,5 +152,6 @@ export default function useAdvancedModels({ data, config, segmentData, marketDat
     transferPricing,
     mertonCredit,
     regimeValuation,
+    priceBasis,
   };
 }

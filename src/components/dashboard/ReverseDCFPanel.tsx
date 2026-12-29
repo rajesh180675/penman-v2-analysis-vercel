@@ -1,4 +1,5 @@
 import type { ReverseDCFResult } from '../../engine/reverseDCF';
+import { priceSpan as span } from './priceSpan';
 
 interface Props {
   reverseDCF: ReverseDCFResult | null;
@@ -20,12 +21,6 @@ const verdictLabel: Record<string, string> = {
 
 const pct = (v: number) => `${(v * 100).toFixed(1)}%`;
 const dollar = (v: number) => `₹${v.toFixed(0)}`;
-/** A span in the largest unit that reads as at least one: years, months or days. */
-const span = (years: number) => years >= 1
-  ? `${years.toFixed(1)} years`
-  : years * 12 >= 1
-    ? `${Math.round(years * 12)} month${Math.round(years * 12) === 1 ? '' : 's'}`
-    : `${Math.max(1, Math.round(years * 365.25))} day${Math.max(1, Math.round(years * 365.25)) === 1 ? '' : 's'}`;
 
 export default function ReverseDCFPanel({ reverseDCF }: Props) {
   if (!reverseDCF) return null;

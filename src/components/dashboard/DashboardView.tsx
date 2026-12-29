@@ -443,10 +443,10 @@ export default function DashboardView({ data, config, traceability = null, ratio
 
         <EvidenceItem summary="Advanced Models: Penman E[R], Reverse DCF, Fade Rate, Segment Intelligence">
           <div className="space-y-6">
-            <PenmanExpectedReturnPanel penmanReturn={advanced.penmanReturn} accountingAnchor={advanced.accountingAnchor} />
+            <PenmanExpectedReturnPanel penmanReturn={advanced.penmanReturn} accountingAnchor={advanced.accountingAnchor} priceBasis={advanced.priceBasis} />
             <ReverseDCFPanel reverseDCF={advanced.reverseDCF} />
             <FadeRatePanel fadeRate={advanced.fadeRate} />
-            <AdvancedSegmentPanel segmentRNOA={advanced.segmentRNOA} capitalAllocation={advanced.capitalAllocation} conglomerateDiscount={advanced.conglomerateDiscount} />
+            <AdvancedSegmentPanel segmentRNOA={advanced.segmentRNOA} capitalAllocation={advanced.capitalAllocation} conglomerateDiscount={advanced.conglomerateDiscount} priceBasis={advanced.priceBasis} />
           </div>
         </EvidenceItem>
       </EvidenceRail>

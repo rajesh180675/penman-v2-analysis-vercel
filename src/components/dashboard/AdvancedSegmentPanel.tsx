@@ -1,18 +1,22 @@
 import type { SegmentRNOADecomposition } from '../../engine/segmentRNOAEngine';
 import type { CapitalAllocationResult } from '../../engine/capitalAllocationEngine';
 import type { ConglomerateDiscountResult } from '../../engine/capitalAllocationEngine';
+import type { PriceBasis } from '../../engine/reverseDCF';
+import { priceSpan } from './priceSpan';
 
 interface Props {
   segmentRNOA: SegmentRNOADecomposition | null;
   capitalAllocation: CapitalAllocationResult | null;
   conglomerateDiscount: ConglomerateDiscountResult | null;
+  /** The price the discount sets the year-end segment values against. */
+  priceBasis?: PriceBasis | null | undefined;
 }
 
 const quadrantIcon = { star: 'target', margin_fortress: 'shield', volume_play: 'zap', dog: 'x' } as const;
 const lifecycleColor = { growth: 'text-green-400', mature: 'text-blue-400', startup: 'text-cyan-400', decline: 'text-red-400' } as const;
 const trendDisplay = { improving: { arrow: '↑', color: 'text-green-400' }, stable: { arrow: '→', color: 'text-gray-400' }, deteriorating: { arrow: '↓', color: 'text-red-400' } } as const;
 
-export default function AdvancedSegmentPanel({ segmentRNOA, capitalAllocation, conglomerateDiscount }: Props) {
+export default function AdvancedSegmentPanel({ segmentRNOA, capitalAllocation, conglomerateDiscount, priceBasis = null }: Props) {
   if (!segmentRNOA && !capitalAllocation && !conglomerateDiscount) return null;
 
   const efficiencyScore = capitalAllocation?.firmLevel.capitalEfficiencyScore;
@@ -104,6 +108,11 @@ export default function AdvancedSegmentPanel({ segmentRNOA, capitalAllocation, c
             />
           </div>
           <p className="text-slate-500 dark:text-slate-400 italic">{conglomerateDiscount.narrative}</p>
+          {priceBasis && priceBasis.yearsToPriceDate > 0 && (
+            <p className="text-[10px] text-slate-500 dark:text-slate-400">
+              Market value at ₹{priceBasis.yearEnd.toFixed(2)} a share, the ₹{priceBasis.quoted.toFixed(2)} quote {priceSpan(priceBasis.yearsToPriceDate)} later brought back to the year-end the segment values are at.
+            </p>
+          )}
         </div>
       )}
 

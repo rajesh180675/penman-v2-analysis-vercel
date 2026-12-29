@@ -106,4 +106,16 @@ describe("penmanExpectedReturn", () => {
     expect(computePenmanExpectedReturn(data, 0.13, NaN, 600, 80)).toBeNull();
     expect(computePenmanExpectedReturn(data, Infinity, 0.60, 600, 80)).toBeNull();
   });
+
+  it("reads growth from annualised sales where filed, as the reverse DCF does, and from NOA where not", () => {
+    // NOA jumps 1,363 → 5,845 while sales grow 8% a year: NOA growth would clamp at 25%.
+    const base = buildRecastForPER(0.20, [1200, 1300, 1363, 2900, 5845], 1000, -500);
+    const withSales = base.map((period, i) => ({ ...period, is: { Sales: 10000 * Math.pow(1.08, i) } })) as unknown as RecastPeriod[];
+    const sales = computePenmanExpectedReturn(withSales, 0.12, 0.6, 50, 10);
+    expect(sales!.growthBasis).toBe("sales");
+    expect(sales!.growth).toBeCloseTo(0.08, 9);
+    const noa = computePenmanExpectedReturn(base, 0.12, 0.6, 50, 10);
+    expect(noa!.growthBasis).toBe("noa");
+    expect(noa!.growth).toBe(0.25);
+  });
 });

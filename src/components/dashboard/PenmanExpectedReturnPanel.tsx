@@ -1,9 +1,13 @@
 import type { PenmanExpectedReturn } from '../../engine/penmanExpectedReturn';
 import type { AccountingAnchorResult } from '../../engine/accountingAnchor';
+import type { PriceBasis } from '../../engine/reverseDCF';
+import { priceSpan } from './priceSpan';
 
 interface Props {
   penmanReturn: PenmanExpectedReturn | null;
   accountingAnchor: AccountingAnchorResult | null;
+  /** The price both are set against; says so when it is a later quote brought back to the year-end. */
+  priceBasis?: PriceBasis | null | undefined;
 }
 
 const verdictColor = { attractive: 'text-green-400', fair: 'text-amber-400', expensive: 'text-red-400' };
@@ -16,7 +20,7 @@ const signalBg: Record<string, string> = {
   speculative: 'bg-red-900/40 text-red-300',
 };
 
-export default function PenmanExpectedReturnPanel({ penmanReturn, accountingAnchor }: Props) {
+export default function PenmanExpectedReturnPanel({ penmanReturn, accountingAnchor, priceBasis = null }: Props) {
   if (!penmanReturn && !accountingAnchor) return null;
 
   const pr = penmanReturn;
@@ -40,6 +44,12 @@ export default function PenmanExpectedReturnPanel({ penmanReturn, accountingAnch
           )}
           <span className="ml-auto text-xs text-slate-500">P/B {pr.pricePaid.toFixed(2)}</span>
         </div>
+      )}
+
+      {priceBasis && priceBasis.yearsToPriceDate > 0 && (
+        <p className="text-[10px] text-slate-500 dark:text-slate-400">
+          Priced at ₹{priceBasis.yearEnd.toFixed(2)} at the year-end: the ₹{priceBasis.quoted.toFixed(2)} quote, {priceSpan(priceBasis.yearsToPriceDate)} later, brought back at the cost of equity, so P/B, the layers and the return are on the year-end&apos;s book.
+        </p>
       )}
 
       {/* Valuation layers stacked bar */}
@@ -71,7 +81,7 @@ export default function PenmanExpectedReturnPanel({ penmanReturn, accountingAnch
         <div className="grid grid-cols-4 gap-2 text-center text-xs">
           <div><p className="text-slate-500 dark:text-slate-400">RNOA</p><p className="text-slate-800 dark:text-slate-200">{(pr.rnoaComponent * 100).toFixed(1)}%</p></div>
           <div><p className="text-slate-500 dark:text-slate-400">Persist.</p><p className="text-slate-800 dark:text-slate-200">{(pr.persistenceComponent * 100).toFixed(1)}%</p></div>
-          <div><p className="text-slate-500 dark:text-slate-400">Growth</p><p className="text-slate-800 dark:text-slate-200">{(pr.growthComponent * 100).toFixed(1)}%</p></div>
+          <div><p className="text-slate-500 dark:text-slate-400">Growth</p><p className="text-slate-800 dark:text-slate-200">{(pr.growthComponent * 100).toFixed(1)}%</p><p className="text-[10px] text-slate-500">{pr.growthBasis === 'noa' ? 'NOA' : 'sales'} {(pr.growth * 100).toFixed(1)}%</p></div>
           <div><p className="text-slate-500 dark:text-slate-400">Total</p><p className="font-semibold text-slate-800 dark:text-slate-100">{(pr.expectedReturn * 100).toFixed(1)}%</p></div>
         </div>
       )}
