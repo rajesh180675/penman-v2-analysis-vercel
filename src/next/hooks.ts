@@ -103,10 +103,13 @@ export function useTrackRecord(): TrackRecordFile | null {
 /**
  * Peer runs, started only when `enabled` and one at a time (each is a full
  * analysis), through the same session cache as the Case. Null until enabled.
+ * With `asOf`, each peer is run as of the same date as the company, so every
+ * row of the comparison stands on one basis.
  */
 export function usePeerRuns(
   peers: readonly LibraryCompany[],
   enabled: boolean,
+  asOf: string | null = null,
   cache: CompanyRunCache = sessionRuns,
 ): ReadonlyMap<string, CompanyRunState> | null {
   const [runs, setRuns] = useState<ReadonlyMap<string, CompanyRunState> | null>(null);
@@ -124,11 +127,11 @@ export function usePeerRuns(
       for (const peer of peers) {
         if (cancelled) return;
         update(peer.folder, { status: "loading", step: "fetching" });
-        update(peer.folder, await cache.get(peer));
+        update(peer.folder, await cache.get(peer, undefined, asOf));
       }
     })();
     return () => { cancelled = true; };
-  }, [peers, enabled, cache]);
+  }, [peers, enabled, asOf, cache]);
   return runs;
 }
 
