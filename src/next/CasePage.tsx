@@ -145,7 +145,7 @@ function renderSection(
     case "valuation":
       return <ValuationSection result={result} />;
     case "peers":
-      return <PeersSection company={context.company} result={result} peers={context.peers} peerRuns={context.peerRuns} onLoadPeers={context.onLoadPeers} />;
+      return <PeersSection company={context.company} result={result} peers={context.peers} peerRuns={context.peerRuns} onLoadPeers={context.onLoadPeers} asOf={context.asOf} />;
   }
 }
 
