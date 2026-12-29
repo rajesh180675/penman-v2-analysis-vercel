@@ -99,8 +99,10 @@ export function runAnomalyDetection(
   const latestPeriod = periods[periods.length - 1]!.period_end;
   const terminalFlags = allFlagsFlat.filter(f => f.period === latestPeriod);
 
-  // Add any terminal RE anchor flags
-  terminalFlags.push(...reAnchorFlags);
+  // Add the RE anchor flags the filter missed (an RE series that ends before
+  // the latest period). One dated in the latest period is already in, and
+  // adding it again counted it twice in the contamination score.
+  terminalFlags.push(...reAnchorFlags.filter((flag) => !terminalFlags.includes(flag)));
 
   const contamination = computeContaminationTier(terminalFlags);
 

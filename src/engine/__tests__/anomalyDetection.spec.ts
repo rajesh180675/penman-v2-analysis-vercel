@@ -830,4 +830,18 @@ describe("runAnomalyDetection carries every detector's terminal flags", () => {
       .map(([RE, openingCSE], i) => ({ period: `${2019 + i}-03-31`, RE: RE!, ReOI: 0, openingCSE: openingCSE! }));
     expect(terminal(runAnomalyDetection(makeCleanSeries(6), makeConfig(), reSeries))).toContain("TERMINAL_RE_ANOMALY");
   });
+
+  it("the terminal residual-income anchor, once, when it is dated in the terminal period", () => {
+    // The pipeline builds the RE series from the same periods, so its flag is
+    // dated in the terminal period and the terminal filter already holds it.
+    // Adding the anchor flags again counted it twice: one critical flag scored
+    // 4 (GUARDED) instead of 2 (CAUTION).
+    const periods = makeCleanSeries(6);
+    const reSeries = [[9000, 60000], [9500, 62000], [10200, 65000], [11000, 70000], [15000, 74000], [23989, 74500]]
+      .map(([RE, openingCSE], i) => ({ period: periods[i]!.period_end, RE: RE!, ReOI: 0, openingCSE: openingCSE! }));
+    const bundle = runAnomalyDetection(periods, makeConfig(), reSeries);
+    expect(terminal(bundle).filter((label) => label === "TERMINAL_RE_ANOMALY")).toHaveLength(1);
+    expect(bundle.contamination).toEqual(computeContaminationTier([...new Set(bundle.terminalFlags)]));
+    expect(bundle.contamination.tier).toBe("CAUTION");
+  });
 });
