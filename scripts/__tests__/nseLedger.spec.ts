@@ -49,18 +49,6 @@ describe("mergeHeldFilings", () => {
     expect(merged.records.filter((r) => r.fiscalYearEnd === "2024-03-31")).toEqual([held[3]]);
   });
 
-  it("lets a filing listed under a corrected year replace its misdated record", () => {
-    const misdated = rec("2024-12-31", "https://a/ANNUAL_X.xml");
-    const corrected = rec("2025-03-31", "https://b/ANNUAL_X.xml");
-    expect(mergeHeldFilings([corrected], [misdated], true).records).toEqual([corrected]);
-  });
-
-  it("does not swap a filing listed under a corrected year back to its misdated record", () => {
-    const misdated = rec("2024-12-31", "https://a/ANNUAL_X.xml");
-    const corrected = rec("2025-03-31", "https://b/ANNUAL_X.xml", "none");
-    expect(mergeHeldFilings([corrected], [misdated], true).records).toEqual([corrected]);
-  });
-
   it("does not keep a held filing without a full year beside a usable record for its year", () => {
     // It was filed first, so it would shadow the usable record as the year's first filing.
     const empty = rec("2025-03-31", "https://a/ANNUAL_2025.xml", "none", true, "2025-05-02");
@@ -75,12 +63,19 @@ describe("mergeHeldFilings", () => {
     expect(merged.kept.filter((r) => r.fiscalYearEnd === "2024-03-31")).toHaveLength(1);
   });
 
-  it("takes the full-year reading of an archive both listings name under different years, and reports it", () => {
+  it("keeps both years of an archive the ledger holds for two", () => {
+    // NTPC's 2018 filing is recorded for FY2017 and FY2018; keyed by archive
+    // alone, one of the two years fell out of the ledger.
+    const fy17 = rec("2017-03-31", "https://a/INDAS_2018.xml");
+    const fy18 = rec("2018-03-31", "https://a/INDAS_2018.xml");
+    expect(mergeHeldFilings([], [fy17, fy18], true).records).toEqual([fy17, fy18]);
+    expect(mergeHeldFilings([fy18], [fy17, fy18], true).records).toEqual([fy18, fy17]);
+  });
+
+  it("takes the full-year copy of a filing both listings name", () => {
     const annual = rec("2025-03-31", "https://a/X.xml");
-    const integrated = rec("2024-12-31", "https://b/X.xml", "none");
-    const merged = mergeHeldFilings([integrated, annual], [], true);
-    expect(merged.records).toEqual([annual]);
-    expect(merged.conflicts).toHaveLength(1);
+    const integrated = rec("2025-03-31", "https://b/X.xml", "none");
+    expect(mergeHeldFilings([integrated, annual], [], true).records).toEqual([annual]);
   });
 
   it("keeps no record on the other basis, so standalone filings do not join a consolidated ledger", () => {

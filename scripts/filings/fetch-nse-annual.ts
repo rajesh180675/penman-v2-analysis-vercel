@@ -26,7 +26,7 @@ import {
   type AnnualHeadline,
   type LenderBalanceSheet,
 } from "../../src/engine/filings/xbrlInstance";
-import { annualListingUrl, archiveName, curl, mergeHeldFilings, INTEGRATED_REFERER, integratedListingUrl, isXbrl, listedFilings, recordsByArchiveName, RESULTS_REFERER, sleep, type NseIntegratedRow, type NseResultRow } from "./nse";
+import { annualListingUrl, archiveName, curl, filingKey, mergeHeldFilings, INTEGRATED_REFERER, integratedListingUrl, isXbrl, listedFilings, RESULTS_REFERER, sleep, type NseIntegratedRow, type NseResultRow } from "./nse";
 
 const ROOT = resolve(fileURLToPath(new URL(".", import.meta.url)), "../..");
 const arg = (name: string) => process.argv.find((a) => a.startsWith(`--${name}=`))?.split("=")[1] ?? null;
@@ -60,7 +60,8 @@ for (const symbol of symbols) {
   mkdirSync(rawDir, { recursive: true });
   const referer = RESULTS_REFERER;
   const ledger = join(dir, "as-filed.json");
-  const held = recordsByArchiveName(existsSync(ledger) ? (JSON.parse(readFileSync(ledger, "utf8")) as { records: AsFiledRecord[] }).records : []);
+  // Keyed by archive and year: one archive can report two years.
+  const held = new Map((existsSync(ledger) ? (JSON.parse(readFileSync(ledger, "utf8")) as { records: AsFiledRecord[] }).records : []).map((r) => [filingKey(r), r] as const));
   let rows: NseResultRow[];
   try {
     rows = JSON.parse(curl(annualListingUrl(symbol), referer)) as NseResultRow[];
@@ -109,7 +110,7 @@ for (const symbol of symbols) {
     const file = join(rawDir, archiveName(filing.xbrl!));
     // A filing that cannot be read now keeps the record the ledger already holds.
     const keepHeld = () => {
-      const record = held.get(archiveName(filing.xbrl!));
+      const record = held.get(filingKey({ xbrlUrl: filing.xbrl!, fiscalYearEnd: filing.fiscalYearEnd }));
       if (record) records.push(record);
       return record ? "; kept the record already held" : "";
     };
@@ -150,7 +151,6 @@ for (const symbol of symbols) {
   // again from its cached instance where there is one so every filing comes
   // from the same extractor, unless today's extractor finds no full year in it.
   const merged = mergeHeldFilings(records, dropUnlisted ? [] : [...held.values()], hasConsolidated);
-  for (const conflict of merged.conflicts) console.log(`${symbol}: one archive in both listings, kept the full-year reading — ${conflict}`);
   records.length = 0;
   let reread = 0;
   for (const record of merged.records) {
