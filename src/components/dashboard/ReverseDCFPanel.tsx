@@ -40,6 +40,12 @@ export default function ReverseDCFPanel({ reverseDCF }: Props) {
   ] as const;
 
   const decomp = r.priceDecomposition;
+  // The parts are values at the latest year-end, so they split the price
+  // brought back to that date, not the price as quoted months later.
+  const decompPrice = r.priceAtValuationDate;
+  const priceLabel = r.yearsToPriceDate > 0
+    ? `₹${decompPrice.toFixed(2)} at the year-end, from ₹${r.marketPrice.toFixed(2)} quoted ${r.yearsToPriceDate.toFixed(1)} years later`
+    : `₹${decompPrice.toFixed(2)}`;
   // The bar draws the price as three parts, so it is drawn only when they are
   // one: neither of the first two below zero, and the two together no more
   // than the price. Otherwise the long-term part is not zero but negative (the
@@ -108,11 +114,11 @@ export default function ReverseDCFPanel({ reverseDCF }: Props) {
       {/* Price Decomposition Bar */}
       {!splitsPrice ? (
         <div className="text-xs text-slate-500 dark:text-slate-400">
-          <p className="mb-1">Price Decomposition (₹{r.marketPrice.toFixed(2)})</p>
+          <p className="mb-1">Price Decomposition ({priceLabel})</p>
           <p>
             No growth <span className="text-slate-800 dark:text-slate-200 font-medium">{dollar(decomp.noGrowthValue)}</span>
             {" · "}five years of growth at the historical rate <span className="text-slate-800 dark:text-slate-200 font-medium">{dollar(decomp.nearTermGrowth)}</span>
-            {" · "}remainder <span className="text-slate-800 dark:text-slate-200 font-medium">{dollar(r.marketPrice - decomp.noGrowthValue - decomp.nearTermGrowth)}</span>
+            {" · "}remainder <span className="text-slate-800 dark:text-slate-200 font-medium">{dollar(decompPrice - decomp.noGrowthValue - decomp.nearTermGrowth)}</span>
           </p>
           <p className="mt-1">
             {decomp.nearTermGrowth < 0
@@ -124,7 +130,7 @@ export default function ReverseDCFPanel({ reverseDCF }: Props) {
         </div>
       ) : (
       <div>
-        <p className="text-xs text-slate-500 mb-1">Price Decomposition (₹{r.marketPrice.toFixed(2)})</p>
+        <p className="text-xs text-slate-500 mb-1">Price Decomposition ({priceLabel})</p>
         <div className="flex h-5 rounded overflow-hidden text-[10px] font-medium">
           <div className="bg-slate-600 flex items-center justify-center text-slate-800 dark:text-slate-200" style={{ width: `${decomp.noGrowthPct * 100}%` }}>
             {(decomp.noGrowthPct * 100).toFixed(0)}%

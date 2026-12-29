@@ -6,7 +6,7 @@ import { analyzeFadeRate, type FadeRateAnalysis } from "../engine/fadeRateEngine
 import { decomposeSegmentRNOA, type SegmentRNOADecomposition } from "../engine/segmentRNOAEngine";
 import { computePenmanExpectedReturn, type PenmanExpectedReturn } from "../engine/penmanExpectedReturn";
 import { computeERI, type ERIResult } from "../engine/earningsReliabilityIndex";
-import { computeReverseDCF, type ReverseDCFResult } from "../engine/reverseDCF";
+import { computeReverseDCF, reverseDcfPriceDate, type ReverseDCFResult } from "../engine/reverseDCF";
 import { computeAccountingAnchor, type AccountingAnchorResult } from "../engine/accountingAnchor";
 import { analyzeCapitalAllocation, measureConglomerateDiscount, detectTransferPricingDistortion, type CapitalAllocationResult, type ConglomerateDiscountResult, type TransferPricingFlag } from "../engine/capitalAllocationEngine";
 import { computeMertonCredit, computeRegimeConditionalValuation, type MertonCreditResult, type RegimeConditionalResult } from "../engine/mertonRegimeEngine";
@@ -94,11 +94,15 @@ export default function useAdvancedModels({ data, config, segmentData, marketDat
     [data, costOfCapital, omega, price, sharesOut],
   );
 
+  // The reverse DCF solves the latest year-end's fundamentals for the price, so
+  // a quoted price is brought back to that date at ke first. A typed price
+  // (config.market_price) has no date of its own and is left as it is.
+  const priceAsOf = marketData?.price != null ? marketData.priceAsOf ?? null : null;
   const reverseDCF = useMemo(
     () => price != null && sharesOut != null && sharesOut > 0
-      ? computeReverseDCF(data, costOfCapital, omega, price, sharesOut)
+      ? computeReverseDCF(data, costOfCapital, omega, price, sharesOut, reverseDcfPriceDate(data, priceAsOf, sharesOut, costOfCapital))
       : null,
-    [data, costOfCapital, omega, price, sharesOut],
+    [data, costOfCapital, omega, price, sharesOut, priceAsOf],
   );
 
   const accountingAnchor = useMemo(

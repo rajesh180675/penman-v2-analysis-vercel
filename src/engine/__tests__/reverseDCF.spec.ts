@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { computeReverseDCF } from "../reverseDCF";
+import { computeReverseDCF, reverseDcfPriceDate } from "../reverseDCF";
 import type { RecastPeriod } from "../types";
 
 function buildRecastForRDCF(rnoa: number, noaSeries: number[], cse: number, nfo: number, kwStructural?: number): RecastPeriod[] {
@@ -7,7 +7,7 @@ function buildRecastForRDCF(rnoa: number, noaSeries: number[], cse: number, nfo:
     period_end: `${2020 + i}0331`,
     ratios: { RNOA: rnoa, PM: null, ATO: null, ROCE: null, NBC: null, SPREAD: null, FLEV: null, ROE: null, accrual_ratio_bs: null, accrual_ratio_cf: null },
     bs: { NOA: noa, NFO: nfo, CSE: cse, OA_Cash: 0, OA_Receivables: 0, OA_Inventory: 0, OA_OtherCurrentAssets: 0, OA_PPE: 0, OA_Intangibles: 0, OA_OtherNonCurrentAssets: 0, OL_Payables: 0, OL_OtherCurrentLiabilities: 0, OL_OtherNonCurrentLiabilities: 0, DTL: 0, PensionObl: 0, OL_ex_DTL: 0, FA_Cash: 0, FA_ShortTermInvestments: 0, FA_LongTermInvestments: 0, FL_ShortTermDebt: 0, FL_LongTermDebt: 0, FL_OtherFinancialLiabilities: 0, MinorityInterest: 0 },
-    is: { Sales: 0, TaxExpense: 0, taxRate: 0.25, PAT: rnoa * noa * 0.75, OCI: 0, TCI: 0, TCI_NCI: 0, CNI: 0, FinanceCost: 0, FinanceIncome: 0, FinanceIncomeRung: 1, PreferredDividend: 0, NFE: 0, OI: rnoa * noa, OtherItems: 0, OI_from_sales: 0, MII: 0, COGS: 0 },
+    is: { Sales: 2 * noa, TaxExpense: 0, taxRate: 0.25, PAT: rnoa * noa * 0.75, OCI: 0, TCI: 0, TCI_NCI: 0, CNI: 0, FinanceCost: 0, FinanceIncome: 0, FinanceIncomeRung: 1, PreferredDividend: 0, NFE: 0, OI: rnoa * noa, OtherItems: 0, OI_from_sales: 0, MII: 0, COGS: 0 },
     cf: { CFO: rnoa * noa * 0.8, Capex: 0, FCF: 0, DividendPaid: -(rnoa * noa * 0.3), CFF: 0, CFI: 0 },
     cu: { UOI: 0, CoreOI: rnoa * noa, UFE: 0, CoreNFE: 0, ExceptionalItemsAfterTax: 0, OCITotal: 0 },
     ri: { ReOI: (rnoa - 0.13) * noa, ReOI_growth: null, ReOI_margin: null, capitalCharge: 0.13 * noa },
@@ -279,6 +279,61 @@ describe("reverseDCF", () => {
       expect(zeroKw).not.toBeNull();
       expect(zeroKw!.priceDecomposition.noGrowthValue)
         .toBeCloseTo(baseline!.priceDecomposition.noGrowthValue, 6);
+    });
+  });
+
+  describe("dating and the growth it reads", () => {
+    const data = () => buildRecastForRDCF(0.20, [10000, 11000, 12100, 13300, 14600], 12600, 2000);
+
+    it("brings a later price back to the year-end before solving, so a dated price implies what the year-end one does", () => {
+      // Quoted a year after the year-end at ₹1,350, with ₹5 paid in between, at
+      // ke 12%: worth (1,350 + 5) / 1.12 = ₹1,209.82 at the year-end. Both prices
+      // sit inside the growth solver's bracket (₹1,124 at −10%, ₹1,392 at 40%).
+      const dated = computeReverseDCF(data(), 0.13, 0.60, 1350, 12.6, { years: 1, ke: 0.12, dividendsPerShare: [5] });
+      const atYearEnd = computeReverseDCF(data(), 0.13, 0.60, 1355 / 1.12, 12.6);
+      expect(dated!.marketPrice).toBe(1350);
+      expect(dated!.priceAtValuationDate).toBeCloseTo(1355 / 1.12, 9);
+      expect(dated!.saturated.impliedGrowth).toBe(false);
+      expect(dated!.yearsToPriceDate).toBe(1);
+      expect(dated!.impliedGrowth).toBeCloseTo(atYearEnd!.impliedGrowth, 9);
+      expect(dated!.impliedRNOA).toBeCloseTo(atYearEnd!.impliedRNOA, 9);
+      expect(dated!.priceDecomposition.noGrowthPct).toBeCloseTo(atYearEnd!.priceDecomposition.noGrowthPct, 9);
+      // Set against the quoted price unadjusted, the market reads as wanting more.
+      const undated = computeReverseDCF(data(), 0.13, 0.60, 1350, 12.6);
+      expect(undated!.impliedGrowth).toBeGreaterThan(dated!.impliedGrowth);
+      expect(undated!.priceAtValuationDate).toBe(1350);
+      expect(undated!.saturated.impliedGrowth).toBe(false);
+      expect(undated!.yearsToPriceDate).toBe(0);
+    });
+
+    it("dates a quoted price from the latest year-end, paying the latest year's distributions in each year between", () => {
+      const periods = [
+        { period_end: "2024-03-31", is: { CNI: 900 }, bs: { CSE: 10000 } },
+        { period_end: "2025-03-31", is: { CNI: 1000 }, bs: { CSE: 10400 } },
+      ] as unknown as RecastPeriod[];
+      // CNI 1,000 less ΔCSE 400 = ₹600 Cr paid, ₹6 a share on 100 crore shares.
+      const terms = reverseDcfPriceDate(periods, "2026-09-30T10:00:00Z", 100, 0.12)!;
+      expect(terms.years).toBeCloseTo(548 / 365.25, 9);
+      expect(terms.ke).toBe(0.12);
+      expect(terms.dividendsPerShare).toEqual([6, 6]);
+      // No date, a date not after the year-end, or no share count: undated.
+      expect(reverseDcfPriceDate(periods, null, 100, 0.12)).toBeUndefined();
+      expect(reverseDcfPriceDate(periods, "2025-03-31", 100, 0.12)).toBeUndefined();
+      expect(reverseDcfPriceDate(periods, "2026-09-30", null, 0.12)).toBeUndefined();
+      // Shares issued (CSE grows by more than CNI) pay nothing, not a negative distribution.
+      const issued = [periods[0]!, { ...periods[1]!, bs: { CSE: 12000 } }] as unknown as RecastPeriod[];
+      expect(reverseDcfPriceDate(issued, "2026-03-31", 100, 0.12)!.dividendsPerShare).toEqual([0]);
+    });
+
+    it("reads historical growth from sales, not from an NOA small beside them", () => {
+      // NOA that is small beside sales and jumps (₹1,363 → ₹5,845 Cr in two
+      // years, as Nestlé's did) while sales grow 8% a year.
+      const periods = buildRecastForRDCF(0.20, [1200, 1300, 1363, 2900, 5845], 1000, -500).map((period, i) => ({
+        ...period,
+        is: { ...period.is, Sales: 10000 * Math.pow(1.08, i) },
+      }));
+      const result = computeReverseDCF(periods as RecastPeriod[], 0.13, 0.60, 900, 12.6);
+      expect(result!.historicalGrowth).toBeCloseTo(0.08, 9);
     });
   });
 });
