@@ -139,10 +139,16 @@ export function parseLibraryCompanyRegistry(data: unknown): { companies: Library
     folders.add(folder);
     tickers.add(ticker);
 
-    const sectorTemplate = record.sectorTemplate;
-    if (sectorTemplate !== undefined && !(typeof sectorTemplate === "string" && sectorTemplate in VALUATION_SECTOR_TEMPLATES)) {
-      errors.push(`registry[${index}].sectorTemplate is not a template: ${String(sectorTemplate)}`);
-      return;
+    // A template the engine does not define is reported and dropped: the
+    // company still loads, on its type's template or the inferred one.
+    // Own keys only: "constructor" is `in` every object.
+    let sectorTemplate: LibraryCompany["sectorTemplate"];
+    if (record.sectorTemplate !== undefined) {
+      if (typeof record.sectorTemplate === "string" && Object.prototype.hasOwnProperty.call(VALUATION_SECTOR_TEMPLATES, record.sectorTemplate)) {
+        sectorTemplate = record.sectorTemplate as LibraryCompany["sectorTemplate"];
+      } else {
+        errors.push(`registry[${index}].sectorTemplate is not a template: ${String(record.sectorTemplate)}`);
+      }
     }
 
     const sidecarRecord = asRecord(record.sidecarBlobs);
@@ -152,7 +158,7 @@ export function parseLibraryCompanyRegistry(data: unknown): { companies: Library
       ticker,
       sector: (record.sector as string).trim(),
       type,
-      sectorTemplate: sectorTemplate as LibraryCompany["sectorTemplate"],
+      sectorTemplate,
       description: (record.description as string).trim(),
       emoji: (record.emoji as string).trim(),
       showcaseFor: optionalString(record.showcaseFor),

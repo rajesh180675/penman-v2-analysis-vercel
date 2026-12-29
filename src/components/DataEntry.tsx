@@ -2,7 +2,7 @@ import { useState, useCallback, useMemo, useEffect, useRef } from "react";
 import { RawPeriodData, EngineConfig, validateEngineConfig, type CompanyType, type CompanyRegistry } from "../engine/types";
 import type { CapitalineParseDebug } from "../engine/capitalineParser";
 import { SourceParserDiagnostics } from "../engine/parserDiagnostics";
-import { runBatchAnalysis, type BatchCompanyInput } from "../engine/batchRunner";
+import { declaredTemplateConfig, runBatchAnalysis, type BatchCompanyInput } from "../engine/batchRunner";
 import { LibraryCompany } from "./data-entry/companyRegistry";
 import { rememberWorkspaceAnalysis } from "../lib/researchWorkspace";
 import { readCachedParse, writeCachedParse, sha256Hex } from "../lib/capitalineParseCache";
@@ -57,6 +57,8 @@ interface LibraryLoadTarget {
   blobUrl?: string | null | undefined;
   standaloneBlobUrl?: string | null | undefined;
   qualityIndicatorsBlobUrl?: string | null | undefined;
+  /** The template the library declares for the company (registry.json); the run takes it, as the new UI's does. */
+  sectorTemplate?: LibraryCompany["sectorTemplate"];
 }
 
 export default function DataEntry({ onDataSubmit, currentData, config, onConfigChange, onBatchSubmit }: Props) {
@@ -333,6 +335,7 @@ export default function DataEntry({ onDataSubmit, currentData, config, onConfigC
         blobUrl: c.blobUrl,
         standaloneBlobUrl: c.standaloneBlobUrl,
         qualityIndicatorsBlobUrl: c.qualityIndicatorsBlobUrl,
+        sectorTemplate: c.sectorTemplate,
       }));
       const result = await runBatchAnalysis(inputs, config);
       if (result.summary.succeeded > 0) {
@@ -341,7 +344,12 @@ export default function DataEntry({ onDataSubmit, currentData, config, onConfigC
           rememberWorkspaceAnalysis({
             rawData: company.rawData,
             recastData: company.recastData,
-            config: { ...config, ticker: company.id, market_data_symbol: company.id, sector_template: undefined },
+            config: {
+              ...config,
+              ticker: company.id,
+              market_data_symbol: company.id,
+              ...declaredTemplateConfig(inputs.find((input) => input.ticker === company.id)?.sectorTemplate),
+            },
           });
         }
         onBatchSubmit(result.registry);
@@ -419,6 +427,7 @@ export default function DataEntry({ onDataSubmit, currentData, config, onConfigC
       blobUrl,
       standaloneBlobUrl,
       qualityIndicatorsBlobUrl,
+      sectorTemplate,
     } = company;
     try {
       setIsProcessing(true);
@@ -432,6 +441,9 @@ export default function DataEntry({ onDataSubmit, currentData, config, onConfigC
         market_data_provider: "nse",
         ticker,
         company_type: chosenType,
+        // The library's declaration, as configForCompany gives the new UI.
+        sector_template: sectorTemplate ?? "auto",
+        sector_template_source: sectorTemplate ? "library" : undefined,
       });
 
       const localUrls = buildLocalLibraryCompanyUrls({ folder });

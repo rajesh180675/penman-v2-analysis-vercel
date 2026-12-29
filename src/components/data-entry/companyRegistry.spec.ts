@@ -6,6 +6,7 @@ import {
   type LibraryCompany,
 } from "./companyRegistry";
 import { configForCompany } from "../../next/companyRun";
+import { declaredTemplateConfig } from "../../engine/batchRunner";
 import { resolveValuationSectorTemplate } from "../../engine/valuationSectorTemplates";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -55,10 +56,17 @@ describe("parseLibraryCompanyRegistry", () => {
     const parsed = parseLibraryCompanyRegistry([
       { ...row, sectorTemplate: "industrials" },
       { ...row, folder: "BAD", ticker: "BAD", sectorTemplate: "engineering" },
+      { ...row, folder: "PROTO", ticker: "PROTO", sectorTemplate: "constructor" },
       { ...row, folder: "NONE", ticker: "NONE" },
     ]);
-    expect(parsed.companies.map((c) => [c.ticker, c.sectorTemplate])).toEqual([["LT", "industrials"], ["NONE", undefined]]);
-    expect(parsed.errors).toEqual(["registry[1].sectorTemplate is not a template: engineering"]);
+    // A bad template is reported and dropped; the company still loads.
+    expect(parsed.companies.map((c) => [c.ticker, c.sectorTemplate])).toEqual([
+      ["LT", "industrials"], ["BAD", undefined], ["PROTO", undefined], ["NONE", undefined],
+    ]);
+    expect(parsed.errors).toEqual([
+      "registry[1].sectorTemplate is not a template: engineering",
+      "registry[2].sectorTemplate is not a template: constructor",
+    ]);
   });
 
   it("runs a declared template, where the company's type sets none and ratios would mislabel it", () => {
@@ -73,6 +81,9 @@ describe("parseLibraryCompanyRegistry", () => {
     expect(resolveValuationSectorTemplate([{} as never], config.sector_template, config.company_type, config.sector_template_source)).toMatchObject({ source: "library", template: { id: "industrials" } });
     // No declaration: the config leaves the template to the type or the ratios.
     expect(configForCompany({ ...lt, sectorTemplate: undefined }).sector_template).toBe("auto");
+    // The classic shell's batch run carries the same declaration, and clears a stale one.
+    expect(declaredTemplateConfig("industrials")).toEqual({ sector_template: "industrials", sector_template_source: "library" });
+    expect(declaredTemplateConfig(undefined)).toEqual({ sector_template: undefined, sector_template_source: undefined });
   });
 
   it("rejects duplicate folders and tickers to avoid ambiguous routing", () => {

@@ -22,6 +22,13 @@ const COMPANY_A_CONFIG: EngineConfig = {
 };
 
 describe("withCompanyScopedFieldsReset", () => {
+  it("resets who declared the sector template with the template", () => {
+    // Left behind, the mark would label the next issuer's template as the library's.
+    const next = withCompanyScopedFieldsReset({ ...COMPANY_A_CONFIG, sector_template: "industrials", sector_template_source: "library" });
+    expect(next.sector_template).toBe(DEFAULT_CONFIG.sector_template);
+    expect(next.sector_template_source).toBeUndefined();
+  });
+
   it("drops the previous issuer's share count, price, exclusions and ke override", () => {
     const next = withCompanyScopedFieldsReset(COMPANY_A_CONFIG);
     expect(next.shares_outstanding).toBe(DEFAULT_CONFIG.shares_outstanding);
