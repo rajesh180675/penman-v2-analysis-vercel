@@ -95,9 +95,11 @@ export default function useAdvancedModels({ data, config, segmentData, marketDat
   );
 
   // The reverse DCF solves the latest year-end's fundamentals for the price, so
-  // a quoted price is brought back to that date at ke first. A typed price
-  // (config.market_price) has no date of its own and is left as it is.
-  const priceAsOf = marketData?.price != null ? marketData.priceAsOf ?? null : null;
+  // a quoted price is brought back to that date at ke first. A quote with no
+  // date of its own is dated by when it was fetched, as the command center
+  // dates it (readModel.ts, synthesis.ts). A typed price (config.market_price)
+  // has no date and is left as it is.
+  const priceAsOf = marketData?.price != null ? marketData.priceAsOf ?? marketData.fetchedAt ?? null : null;
   const reverseDCF = useMemo(
     () => price != null && sharesOut != null && sharesOut > 0
       ? computeReverseDCF(data, costOfCapital, omega, price, sharesOut, reverseDcfPriceDate(data, priceAsOf, sharesOut, costOfCapital))

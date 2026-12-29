@@ -14,7 +14,7 @@ function result(noGrowthValue: number, nearTermGrowth: number, marketPrice: numb
   return {
     impliedGrowth: 0.1, impliedRNOA: 0.2, impliedFade: 0.6, impliedCAP: 10,
     saturated: { impliedGrowth: false, impliedRNOA: false, impliedFade: false, any: false },
-    historicalGrowth: 0.1, historicalRNOA: 0.2, sustainableGrowth: 0.1,
+    historicalGrowth: 0.1, historicalGrowthBasis: "sales", historicalRNOA: 0.2, sustainableGrowth: 0.1,
     growthGap: 0, rnoaGap: 0, verdict: "reasonable",
     priceDecomposition: {
       noGrowthValue, nearTermGrowth, longTermGrowth,
@@ -57,6 +57,10 @@ describe("ReverseDCFPanel price decomposition", () => {
     const html = renderToStaticMarkup(<ReverseDCFPanel reverseDCF={result(400, 100, 1000, 1170, 1.5)} />);
     expect(html).toContain("width:40%");
     expect(html).toContain("₹1000.00 at the year-end, from ₹1170.00 quoted 1.5 years later");
+    expect(html).toContain("at the year-end (the quoted price is 1.5 years later)");
+    // A quote weeks after the year-end reads in days, not "0.0 years".
+    expect(renderToStaticMarkup(<ReverseDCFPanel reverseDCF={result(400, 100, 1000, 1004, 10 / 365.25)} />)).toContain("quoted 10 days later");
+    expect(renderToStaticMarkup(<ReverseDCFPanel reverseDCF={result(400, 100, 1000, 1030, 0.25)} />)).toContain("quoted 3 months later");
   });
 
   it("gives rupee values when the no-growth value is below zero", () => {

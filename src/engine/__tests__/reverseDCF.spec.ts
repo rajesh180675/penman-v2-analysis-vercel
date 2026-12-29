@@ -334,6 +334,30 @@ describe("reverseDCF", () => {
       }));
       const result = computeReverseDCF(periods as RecastPeriod[], 0.13, 0.60, 900, 12.6);
       expect(result!.historicalGrowth).toBeCloseTo(0.08, 9);
+      expect(result!.historicalGrowthBasis).toBe("sales");
+    });
+
+    it("restates a transition year's sales to twelve months before taking growth", () => {
+      // Sales grow 8% a year, but the fourth year runs 15 months (Dec → Mar)
+      // and files 15/12 of a year's sales: read raw it is +35% then −14%.
+      const ends = ["2020-12-31", "2021-12-31", "2022-12-31", "2024-03-31", "2025-03-31"];
+      const periods = buildRecastForRDCF(0.20, [10000, 11000, 12100, 13300, 14600], 12600, 2000).map((period, i) => ({
+        ...period,
+        period_end: ends[i]!,
+        is: { ...period.is, Sales: 10000 * Math.pow(1.08, i) * (i === 3 ? 15 / 12 : 1) },
+      }));
+      const result = computeReverseDCF(periods as RecastPeriod[], 0.13, 0.60, 1350, 12.6);
+      expect(result!.historicalGrowth).toBeCloseTo(0.08, 2);
+    });
+
+    it("falls back to NOA growth, and says so, when no sales are filed", () => {
+      const periods = buildRecastForRDCF(0.20, [10000, 11000, 12100, 13300, 14600], 12600, 2000).map((period) => ({
+        ...period,
+        is: { ...period.is, Sales: 0 },
+      }));
+      const result = computeReverseDCF(periods as RecastPeriod[], 0.13, 0.60, 1350, 12.6);
+      expect(result!.historicalGrowthBasis).toBe("noa");
+      expect(result!.historicalGrowth).toBeCloseTo(0.1, 2);
     });
   });
 });
