@@ -35,10 +35,11 @@ import type { MacroPack } from "./macroPack";
  * Which ERP estimate this pack uses, and why.
  *
  * Damodaran publishes two India figures in the same table: a ratings-based
- * total ERP of 7.08% (4.23% mature-market + 2.85% country premium, off a
- * Moody's Baa3 rating and a 1.87% adjusted default spread), and a CDS-based
- * alternative of 5.23% (0.66% sovereign CDS). That is a 185bp spread on the
- * single most leveraged input in the system.
+ * total ERP of 6.92% (4.20% mature-market + 2.72% country premium, off a
+ * Moody's Baa3 rating and a 1.75% adjusted default spread), and a CDS-based
+ * alternative of 5.32% (0.72% sovereign CDS net of Switzerland's), in the
+ * July 2026 update. That is a 160bp spread on the single most leveraged input
+ * in the system.
  *
  * This pack takes the ratings-based figure because it is the one Damodaran
  * presents as the headline country-premium estimate and the one most valuation
@@ -80,17 +81,24 @@ export const INDIA_MACRO_PACK: MacroPack = {
     source: "India 10Y benchmark G-Sec yield, per Investing.com historical data (investing.com/rates-bonds/india-10-year-bond-yield-historical-data)",
   },
   equityRiskPremium: {
-    // 4.23% mature-market ERP + 2.85% India country risk premium.
-    value: 0.0708,
-    asOf: "2026-01-05",
-    source: "Damodaran country risk premiums, January 2026 update: 4.23% mature-market ERP + 2.85% India CRP (Moody's Baa3), ratings-based basis (pages.stern.nyu.edu/~adamodar)",
+    // 4.20% mature-market ERP + 2.72% India country risk premium, from the
+    // July 2026 update ("ERPs by country": date of update July 1, 2026,
+    // default spreads corrected July 9, 2026). Dated at the correction, the
+    // first day the figures read here were published.
+    // Previous pin: 7.08% (4.23% + 2.85%), January 5, 2026. ctryprem.html
+    // still shows the January table; the July file is linked from
+    // datacurrent.html.
+    value: 0.0692,
+    asOf: "2026-07-09",
+    source: "Damodaran country risk premiums, July 2026 update: 4.20% mature-market ERP + 2.72% India CRP (Moody's Baa3), ratings-based basis (pages.stern.nyu.edu/~adamodar/pc/datasets/ctrypremJuly26.xlsx)",
   },
   sovereignDefaultSpread: {
-    // The rating-based default spread behind the 2.85% CRP (2.85 / 1.87 is the
-    // equity-to-bond volatility ratio Damodaran applies), from the same table.
-    value: 0.0187,
-    asOf: "2026-01-05",
-    source: "Damodaran country risk premiums, January 2026 update: India (Moody's Baa3) adjusted default spread 1.87% (pages.stern.nyu.edu/~adamodar/New_Home_Page/datafile/ctryprem.html)",
+    // The rating-based default spread behind the 2.72% CRP (2.72 / 1.75 is the
+    // 1.55 equity-to-bond volatility ratio Damodaran applies), from the same
+    // table. Previous pin: 1.87%, January 5, 2026.
+    value: 0.0175,
+    asOf: "2026-07-09",
+    source: "Damodaran country risk premiums, July 2026 update: India (Moody's Baa3) adjusted default spread 1.75% (pages.stern.nyu.edu/~adamodar/pc/datasets/ctrypremJuly26.xlsx)",
   },
   longRunNominalGrowth: null,
 };

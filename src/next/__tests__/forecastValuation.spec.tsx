@@ -324,10 +324,10 @@ describe("Verdict — what would change our mind", () => {
     expect(html).toContain(
       `Sales growth ${formatPct(growth.base, 1)} in year 1 ${formatPct(growth.breakEven, 1)} in year 1 (${shift >= 0 ? "+" : "−"}${Math.abs(shift * 100).toFixed(1)} points in every forecast year)`,
     );
-    // The riskless rate ke starts from: 7.27% G-Sec less the 1.87% default
-    // spread. TCS at ₹3,100 needs terminal growth just under it (5.38%), so the
+    // The riskless rate ke starts from: 7.27% G-Sec less the 1.75% default
+    // spread. TCS at ₹3,100 needs terminal growth just under it (5.36%), so the
     // row states the growth alone and claims no comparison.
-    const riskless = 0.0727 - 0.0187;
+    const riskless = 0.0727 - 0.0175;
     const g = at("g");
     expect(g.breakEven).toBeLessThan(riskless);
     expect(html).toContain(`Terminal growth ${formatPct(g.base, 1)} ${formatPct(g.breakEven, 1)}`);
@@ -337,7 +337,7 @@ describe("Verdict — what would change our mind", () => {
     const gDear = solveBreakEvens(dear).find((r) => r.driver === "g")!;
     expect(gDear.breakEven).toBeGreaterThan(riskless);
     expect(text(renderToStaticMarkup(<VerdictSection result={resultFor(dear)} />)))
-      .toContain(`Terminal growth ${formatPct(gDear.base, 1)} ${formatPct(gDear.breakEven, 1)}, above the 5.40% riskless rate the cost of equity is built on`);
+      .toContain(`Terminal growth ${formatPct(gDear.base, 1)} ${formatPct(gDear.breakEven, 1)}, above the 5.52% riskless rate the cost of equity is built on`);
     // A manual ke is built on no riskless rate, so none is claimed.
     const manual = { ...dear, costOfCapital: { ...dear.costOfCapital, equityMode: "manual" } } as unknown as CC;
     expect(text(renderToStaticMarkup(<VerdictSection result={resultFor(manual)} />))).not.toContain("riskless rate");
@@ -389,7 +389,7 @@ describe("Valuation section", () => {
   // not add up to its ke.
   it("lists the sovereign default spread, so the card's inputs add up to its ke", () => {
     const c = built.TCS!.costOfCapital;
-    expect(c.sovereignDefaultSpread).toBeCloseTo(0.0187, 10);
+    expect(c.sovereignDefaultSpread).toBeCloseTo(0.0175, 10);
     expect(c.riskFreeRate - c.sovereignDefaultSpread! + c.beta! * c.equityRiskPremium!).toBeCloseTo(c.ke, 10);
     const html = text(renderToStaticMarkup(<ValuationSection result={resultFor(built.TCS!)} />));
     expect(html).toContain(`Less sovereign default spread ${percent(c.sovereignDefaultSpread)}`);

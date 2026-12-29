@@ -70,9 +70,9 @@ describe("AssumptionsAudit — ke agreement", () => {
   it("lists the sovereign default spread ke nets, so the rows add up to ke", () => {
     // The pinned ERP carries India's country premium; ke = rf − spread + β × ERP.
     const { html, costOfCapital } = render({ ...DEFAULT_CONFIG, company_type: "consumer" }, { pack: true });
-    expect(costOfCapital.sovereignDefaultSpread).toBeCloseTo(0.0187, 10);
+    expect(costOfCapital.sovereignDefaultSpread).toBeCloseTo(0.0175, 10);
     expect(html).toContain("Less Sovereign Default Spread");
-    expect(html).toContain("1.87%");
+    expect(html).toContain("1.75%");
     // Without a pack nothing is netted, and no row claims otherwise.
     expect(render({ ...DEFAULT_CONFIG, company_type: "consumer" }).html).not.toContain("Sovereign Default Spread");
   });
