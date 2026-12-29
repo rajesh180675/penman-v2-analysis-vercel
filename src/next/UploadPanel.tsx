@@ -6,7 +6,7 @@
  * interface for now.
  */
 import { useState, type FormEvent } from "react";
-import type { LibraryCompany, LibraryCompanyType } from "../components/data-entry/companyRegistry";
+import { findLibraryCompany, type LibraryCompany, type LibraryCompanyType } from "../components/data-entry/companyRegistry";
 
 export interface UploadedCompany {
   readonly company: LibraryCompany;
@@ -35,7 +35,17 @@ export function validateUpload(draft: UploadDraft, existing: readonly LibraryCom
   if (!draft.name.trim()) errors.push("Give the company a name.");
   const ticker = draft.ticker.trim().toUpperCase();
   if (!TICKER.test(ticker)) errors.push("The ticker must be 1–20 letters, digits, &, . or -.");
-  else if (existing.some((c) => c.ticker.toUpperCase() === ticker)) errors.push(`${ticker} is already in the library; use another ticker.`);
+  else {
+    // A case link resolves by ticker, name or folder, case- and separator-
+    // blind (findLibraryCompany), and the library is searched first. A ticker
+    // that resolves to another company would open that company's case.
+    const shadowed = findLibraryCompany(existing, ticker);
+    if (shadowed) {
+      errors.push(shadowed.ticker.toUpperCase() === ticker
+        ? `${ticker} is already in the library; use another ticker.`
+        : `${ticker} would open ${shadowed.name} (${shadowed.ticker}) in the library; use another ticker.`);
+    }
+  }
   if (!UPLOAD_TYPES.includes(draft.type as LibraryCompanyType)) errors.push("Choose the company type.");
   return errors;
 }
