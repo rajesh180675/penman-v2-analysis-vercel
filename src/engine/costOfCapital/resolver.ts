@@ -167,7 +167,9 @@ function resolveDebt(
 }
 
 function capitalWeights(config: EngineConfig, current: RecastPeriod | null | undefined): CapitalStructureWeights {
-  const noa = current ? Math.abs(current.bs.NOA) : 0;
+  // Book weights need a positive operating base. Over a negative NOA the two
+  // weights sum to −1, and kw is no blend of ke and kd.
+  const noa = current ? current.bs.NOA : 0;
   if (current && noa > 0 && Number.isFinite(current.bs.CSE + current.bs.MI) && Number.isFinite(current.bs.NFO)) {
     return {
       period: current.period_end,

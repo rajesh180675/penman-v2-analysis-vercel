@@ -71,8 +71,10 @@ const MIN_GORDON_SPREAD = 1e-6;
 export function deriveKwFromStructure(cur: RecastPeriod, prev: RecastPeriod, ke: number, riskFreeRate: number, cfg?: EngineConfig): number {
   // S-9.4: kw = ke × (CSE+MI)/NOA + kd_aftertax × NFO/NOA
   // kw is ALWAYS derived from balance-sheet weights — NEVER a config input (Invariant 5)
-  const NOA_latest = Math.abs(cur.bs.NOA);
-  if (NOA_latest <= 0) return ke;
+  // Book weights need a positive operating base: over a negative NOA the two
+  // weights sum to −1, so it takes the zero-NOA fallback.
+  const NOA_latest = cur.bs.NOA;
+  if (!(NOA_latest > 0)) return ke;
 
   const weight_CSE_MI = (cur.bs.CSE + cur.bs.MI) / NOA_latest;
   const weight_NFO    = cur.bs.NFO / NOA_latest;
