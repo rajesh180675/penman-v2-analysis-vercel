@@ -18,10 +18,18 @@
  * pinned market packs, so the run's clock and the quote's date agree. The
  * quote is labelled stale because it is a pin, not a live overlay.
  *
- * A change to any of these models changes the snapshot. When the change is
- * intended, re-record it with
+ * A change to any of these models changes the snapshot. So does a re-pin of
+ * the market packs, because it moves ke. When the change is intended,
+ * re-record it with
  *   npx vitest run src/engine/__tests__/pricedModels.spec.ts -u
- * and say in the PR what moved and why.
+ * and say in the PR what moved and why. The run's clock stays the packs'
+ * vintage: a clock before the packs' own dates would refuse them.
+ *
+ * Grasim's base card reads 0 at the price date. That is the current design,
+ * not an error in this spec. Its residual earnings and residual operating
+ * income differ by 200% and no kw reconciles them, so the base card keeps
+ * their midpoint (−₹55) and says so, and carrying a negative value to the
+ * price date floors it at zero (limited liability).
  *
  * @vitest-environment node
  */
@@ -46,11 +54,12 @@ const CLOSES: Record<string, number> = {
   TATASTEEL: 158.41,
 };
 
-function pinnedQuote(ticker: string, price: number): LiveMarketDataSnapshot {
+function pinnedQuote(ticker: string, price: number, now: Date): LiveMarketDataSnapshot {
   return {
     symbol: ticker,
     provider: "nse-bhavcopy",
-    fetchedAt: `${CLOSE_DATE}T10:00:00.000Z`,
+    // Read at the run's clock, so the quote is not dated after the run.
+    fetchedAt: now.toISOString(),
     price,
     previousClose: null,
     changePct: null,
@@ -80,6 +89,8 @@ function pricedOutputs(cc: ValuationCommandCenterOutput, rung: string | undefine
     priceDate: cc.marketContext.priceDate,
     yearsToPriceDate: round(cc.marketContext.yearsToPriceDate),
     sharesAtValuationDate: round(cc.marketContext.sharesAtValuationDate),
+    // marginOfSafetyPct is 1 − price / value, a fraction on the value (−143 is a
+    // value 1/144 of the price); upsidePct and the signal's upside are on the price.
     scenarios: cc.scenarios.map((card) => ({
       key: card.key,
       valueAtPriceDate: round(card.valueAtPriceDate),
@@ -127,7 +138,7 @@ describe("price-dependent models at a pinned close", () => {
     it(`${ticker} at ₹${close}`, async () => {
       const company = registry.find((entry) => entry.ticker === ticker);
       expect(company, `${ticker} is in the registry`).toBeDefined();
-      const state = await runLibraryCompany(PROJECT_ROOT, company!, { now, marketSnapshot: pinnedQuote(ticker, close) });
+      const state = await runLibraryCompany(PROJECT_ROOT, company!, { now, marketSnapshot: pinnedQuote(ticker, close, now) });
       expect(state.status).toBe("ready");
       if (state.status !== "ready") return;
       const cc = state.result.materialization?.commandCenter as ValuationCommandCenterOutput | null | undefined;
