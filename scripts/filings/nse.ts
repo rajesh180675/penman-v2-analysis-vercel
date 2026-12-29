@@ -103,11 +103,27 @@ export function mergeHeldFilings<T extends { readonly xbrlUrl: string; readonly 
   fresh: readonly T[],
   held: readonly T[],
   consolidated: boolean,
-): { readonly records: T[]; readonly kept: T[] } {
+): { readonly records: T[]; readonly kept: T[]; readonly conflicts: string[] } {
   const usable = (record: T) => record.extraction !== "none";
   const heldByArchive = recordsByArchiveName(held.filter((r) => r.consolidated === consolidated));
-  // One archive can come back from both listings: it is one filing.
-  const unique = [...recordsByArchiveName(fresh).values()];
+  // One archive can come back from both listings: it is one filing. Where the
+  // two copies disagree, the one with a full year is taken, and the conflict
+  // is reported.
+  const byArchive = new Map<string, T>();
+  const conflicts: string[] = [];
+  for (const record of fresh) {
+    const archive = archiveName(record.xbrlUrl);
+    const other = byArchive.get(archive);
+    if (!other) {
+      byArchive.set(archive, record);
+      continue;
+    }
+    if (other.fiscalYearEnd !== record.fiscalYearEnd || other.extraction !== record.extraction) {
+      conflicts.push(`${archive}: listed as ${other.fiscalYearEnd} (${other.extraction}) and ${record.fiscalYearEnd} (${record.extraction})`);
+    }
+    if (!usable(other) && usable(record)) byArchive.set(archive, record);
+  }
+  const unique = [...byArchive.values()];
   const read = new Set(unique.map((r) => archiveName(r.xbrlUrl)));
   const kept: T[] = [];
   const records = unique.map((record) => {
@@ -125,7 +141,7 @@ export function mergeHeldFilings<T extends { readonly xbrlUrl: string; readonly 
     kept.push(record);
     records.push(record);
   }
-  return { records, kept };
+  return { records, kept, conflicts };
 }
 
 /** A row of the annual results listing. */

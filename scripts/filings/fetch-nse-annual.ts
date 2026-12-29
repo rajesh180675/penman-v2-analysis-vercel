@@ -32,8 +32,8 @@ const ROOT = resolve(fileURLToPath(new URL(".", import.meta.url)), "../..");
 const arg = (name: string) => process.argv.find((a) => a.startsWith(`--${name}=`))?.split("=")[1] ?? null;
 const symbols = (arg("symbols") ?? "").split(",").map((s) => s.trim()).filter(Boolean);
 const delayMs = Number(arg("delay-ms") ?? 1500);
-/** Rewrite a consolidated ledger on the standalone basis when the listings now offer only that (a company that sold its last subsidiary). */
-const acceptStandalone = process.argv.includes("--accept-standalone");
+/** Rewrite a ledger on the basis the listings now offer when it differs from the ledger's (a company that sold its last subsidiary, or bought its first). */
+const acceptBasisChange = process.argv.includes("--accept-basis-change");
 /** Rewrite the ledger from the listings alone, dropping held filings this run did not read (a withdrawn or misattributed filing). */
 const dropUnlisted = process.argv.includes("--drop-unlisted");
 if (!symbols.length) throw new Error("--symbols=ITC,TCS is required");
@@ -95,8 +95,11 @@ for (const symbol of symbols) {
   // A ledger of consolidated filings that the listings now offer only
   // standalone is more likely a listing answered in part than a company that
   // lost its subsidiaries: rewriting it would drop every consolidated year.
-  if (!hasConsolidated && !acceptStandalone && [...held.values()].some((r) => r.consolidated)) {
-    console.log(`${symbol}: the listings name no consolidated filing and the ledger holds consolidated ones; as-filed.json left as it was (pass --accept-standalone if the company now files standalone only)`);
+  // The reverse holds too: a standalone ledger whose listings now name a
+  // consolidated filing would lose every standalone year to the basis filter.
+  const heldBases = new Set([...held.values()].map((r) => r.consolidated));
+  if (held.size && !acceptBasisChange && !heldBases.has(hasConsolidated)) {
+    console.log(`${symbol}: the listings offer ${hasConsolidated ? "consolidated" : "only standalone"} filings and the ledger holds ${hasConsolidated ? "standalone" : "consolidated"} ones; as-filed.json left as it was (pass --accept-basis-change if the company's basis really changed)`);
     unlisted.push(symbol);
     continue;
   }
@@ -146,7 +149,8 @@ for (const symbol of symbols) {
   // A held filing this run did not read stays, on this ledger's basis, read
   // again from its cached instance where there is one so every filing comes
   // from the same extractor, unless today's extractor finds no full year in it.
-  const merged = dropUnlisted ? { records: [...records], kept: [] } : mergeHeldFilings(records, [...held.values()], hasConsolidated);
+  const merged = mergeHeldFilings(records, dropUnlisted ? [] : [...held.values()], hasConsolidated);
+  for (const conflict of merged.conflicts) console.log(`${symbol}: one archive in both listings, kept the full-year reading — ${conflict}`);
   records.length = 0;
   let reread = 0;
   for (const record of merged.records) {

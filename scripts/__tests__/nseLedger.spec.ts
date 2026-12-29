@@ -75,6 +75,14 @@ describe("mergeHeldFilings", () => {
     expect(merged.kept.filter((r) => r.fiscalYearEnd === "2024-03-31")).toHaveLength(1);
   });
 
+  it("takes the full-year reading of an archive both listings name under different years, and reports it", () => {
+    const annual = rec("2025-03-31", "https://a/X.xml");
+    const integrated = rec("2024-12-31", "https://b/X.xml", "none");
+    const merged = mergeHeldFilings([integrated, annual], [], true);
+    expect(merged.records).toEqual([annual]);
+    expect(merged.conflicts).toHaveLength(1);
+  });
+
   it("keeps no record on the other basis, so standalone filings do not join a consolidated ledger", () => {
     const standalone = held.map((r) => ({ ...r, consolidated: false }));
     expect(mergeHeldFilings([], standalone, true).kept).toEqual([]);
