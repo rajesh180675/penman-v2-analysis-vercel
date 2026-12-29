@@ -11,7 +11,8 @@
  *   cashCostPerUnit      = median COGS share of revenue across the cycle
  *   annualFixedCostsCr   = latest Sales × (1 − COGS share − median core EBITDA margin)
  *   depreciationCr       = latest Sales × median depreciation share
- *   sustainingCapexCr    = latest Sales × median capex share
+ *   sustainingCapexCr    = depreciation + g × latest NOA (what holding the business
+ *                          and growing it at the case's g costs)
  *
  * so mid-cycle EBITDA is today's revenue at the cycle's median margin. What is
  * normalized is the margin and the capital intensity, never the scale: a
@@ -147,18 +148,52 @@ function deriveDepreciationCr(periods: readonly RecastPeriod[], revenueScale: nu
   };
 }
 
-function deriveSustainingCapexCr(periods: readonly RecastPeriod[], revenueScale: number | null): { value: number | null; prov: DerivationProvenance } {
+/**
+ * The capex a business growing at g for ever needs: depreciation to hold its
+ * operating assets, plus g × NOA to grow them at g. This used to be latest
+ * Sales × the median historical capex share, which includes the capex that
+ * funded past growth (Tata Steel's Kalinganagar and Bhushan years, sales
+ * growing well above g), while the case grows the business only at g: it
+ * charged for growth the value never received. A negative NOA (or g) releases
+ * capital as it grows; the net investment is floored at zero, never credited.
+ *
+ * Both terms are at today's scale, the one the whole case uses: depreciation
+ * is today's sales at the cycle's depreciation intensity, as EBITDA is today's
+ * sales at the cycle's margin, and NOA is today's operating capital. Without a
+ * latest NOA the historical share stands in, as a lower-confidence estimate.
+ */
+function deriveSustainingCapexCr(
+  periods: readonly RecastPeriod[],
+  depreciationCr: number | null,
+  terminalGrowth: { value: number; prov: DerivationProvenance },
+  revenueScale: number | null,
+): { value: number | null; prov: DerivationProvenance } {
+  const latest = latestPeriod(periods);
+  const noa = bs(latest, "NOA");
   const shares = salesShares(periods, (p) => (p.cf.Capex != null && p.cf.Capex > 0 ? p.cf.Capex : null));
-  if (revenueScale == null || shares.length < 3) {
+  const historical = revenueScale != null && shares.length >= 3 ? revenueScale * median(shares)! : null;
+  if (depreciationCr != null && noa != null) {
+    const g = terminalGrowth.value;
+    const netInvestment = Math.max(0, g * noa);
     return {
-      value: null,
-      prov: prov(["cf.Capex", "is.Sales"], `Need ≥3 periods of capex/Sales for a through-cycle capex estimate; have ${shares.length}`, "low"),
+      value: depreciationCr + netInvestment,
+      prov: prov(
+        ["is.operatingCostBridge.depreciation", "bs.NOA", ...terminalGrowth.prov.sourceFields],
+        `Sustaining capex = depreciation ₹${depreciationCr.toFixed(0)} Cr + g ${(g * 100).toFixed(2)}% × NOA ₹${noa.toFixed(0)} Cr = ₹${(depreciationCr + netInvestment).toFixed(0)} Cr`
+          + (historical != null ? ` (the median historical capex share, growth capex included, would charge ₹${historical.toFixed(0)} Cr)` : ""),
+        "medium",
+      ),
     };
   }
-  const share = median(shares)!;
+  if (historical != null) {
+    return {
+      value: historical,
+      prov: prov(["cf.Capex", "is.Sales"], `Sustaining capex = latest Sales × median(capex / Sales) across ${shares.length} periods, growth capex included: no latest NOA or depreciation to hold the business at g`, "low"),
+    };
+  }
   return {
-    value: revenueScale * share,
-    prov: prov(["cf.Capex", "is.Sales"], `Sustaining capex = latest Sales × median(capex / Sales) ${(share * 100).toFixed(1)}% across ${shares.length} periods (growth capex included: conservative)`, "medium"),
+    value: null,
+    prov: prov(["is.operatingCostBridge.depreciation", "bs.NOA", "cf.Capex"], `Sustaining capex needs depreciation and the latest NOA, or ≥3 periods of capex/Sales; have ${shares.length}`, "low"),
   };
 }
 
@@ -306,7 +341,10 @@ export function deriveCyclicalCaseInput(
   provenance["depreciationCr"] = depreciation.prov;
   if (depreciation.value == null) missing.push("cyclical.sustaining-capex");
 
-  const sustainingCapex = deriveSustainingCapexCr(periods, scale.value);
+  const terminalGrowth = deriveTerminalGrowth(config, runValuation);
+  provenance["terminalGrowth"] = terminalGrowth.prov;
+
+  const sustainingCapex = deriveSustainingCapexCr(periods, depreciation.value, terminalGrowth, scale.value);
   provenance["sustainingCapexCr"] = sustainingCapex.prov;
   if (sustainingCapex.value == null) missing.push("cyclical.sustaining-capex");
 
@@ -315,9 +353,6 @@ export function deriveCyclicalCaseInput(
 
   const costOfOperations = deriveCostOfOperations(config, runValuation);
   provenance["costOfOperations"] = costOfOperations.prov;
-
-  const terminalGrowth = deriveTerminalGrowth(config, runValuation);
-  provenance["terminalGrowth"] = terminalGrowth.prov;
 
   const netDebt = deriveNetDebtCr(periods);
   provenance["netDebtCr"] = netDebt.prov;
