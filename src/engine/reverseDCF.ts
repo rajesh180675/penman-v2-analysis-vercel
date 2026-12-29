@@ -190,7 +190,7 @@ export function computeReverseDCF(
   // Sales, not NOA. NOA can be small beside sales (negative working capital),
   // and its growth then measures the base, not the business: Nestlé's NOA went
   // from ₹1,363 Cr to ₹5,845 Cr in two years and read as 97% a year, which
-  // made near-term growth 6.6× the price. At constant RNOA and turnover, sales
+  // made five years of near-term growth ₹4,257 a share, 3.3× its price. At constant RNOA and turnover, sales
   // grow as NOA and ReOI do, which is the growth the solvers price. Sales are a
   // flow, so each year's is restated to twelve months first (periodMonths):
   // Nestlé's 15-month FY2024 read as +44% and then −17% into FY2025. With no
