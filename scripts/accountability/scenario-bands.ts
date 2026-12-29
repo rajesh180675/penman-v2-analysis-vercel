@@ -10,7 +10,9 @@
  * memory on Windows) on the walk-forward's valuation basis
  * (scripts/lib/walkForwardBasis.ts), writing accountability/bands/<ticker>.json.
  * The aggregate goes to docs/generated/scenario-band-coverage.md. Unlike
- * run-all.ts, it freezes no snapshot and regenerates no prior.
+ * run-all.ts, it freezes no snapshot and regenerates no prior. Like run-all.ts,
+ * it aggregates only band files made for this date: if a company's run failed
+ * or its file is from an earlier date, nothing is written and it exits 1.
  */
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -31,6 +33,8 @@ const FINANCIAL = new Set(["bank", "nbfc", "insurance"]);
 
 interface BandsFile {
   readonly ticker: string;
+  /** The date the file was made for; absent on files written before it was recorded. */
+  readonly madeAt?: string;
   readonly skipped?: string;
   readonly observations?: ScenarioBandObservation[];
 }
@@ -41,13 +45,14 @@ if (ticker) {
   mkdirSync(OUT_DIR, { recursive: true });
   const loaded = await loadWalkForwardBasis(ROOT, company, madeAt);
   const file: BandsFile = loaded.status === "skipped"
-    ? { ticker, skipped: loaded.reason }
-    : { ticker, observations: walkForwardScenarioBands(loaded.periods, loaded.config) };
+    ? { ticker, madeAt, skipped: loaded.reason }
+    : { ticker, madeAt, observations: walkForwardScenarioBands(loaded.periods, loaded.config) };
   writeFileSync(join(OUT_DIR, `${ticker}.json`), JSON.stringify(file) + "\n");
   process.exit(0);
 }
 
 const industrial = registry.filter((c) => !FINANCIAL.has(c.type));
+const failedRuns: string[] = [];
 if (!process.argv.includes("--skip-runs")) {
   for (const company of industrial) {
     const started = Date.now();
@@ -57,6 +62,7 @@ if (!process.argv.includes("--skip-runs")) {
       timeout: 300_000,
     });
     const status = result.status === 0 ? "ok" : `FAILED (${result.status}) ${(result.stderr ?? "").split("\n").slice(-3).join(" ")}`;
+    if (result.status !== 0) failedRuns.push(company.ticker);
     console.log(`${company.ticker.padEnd(12)} ${status} ${((Date.now() - started) / 1000).toFixed(0)}s`);
   }
 }
@@ -65,6 +71,13 @@ const files: BandsFile[] = industrial.flatMap((c) => {
   const path = join(OUT_DIR, `${c.ticker}.json`);
   return existsSync(path) ? [JSON.parse(readFileSync(path, "utf-8")) as BandsFile] : [];
 });
+// A failed run leaves the company's earlier file in place, which would be
+// aggregated under this date's heading; a missing file would drop the company.
+const notThisDate = industrial.filter((c) => files.find((f) => f.ticker === c.ticker)?.madeAt !== madeAt).map((c) => c.ticker);
+if (failedRuns.length || notThisDate.length) {
+  console.error(`\nNothing aggregated for ${madeAt}: ${failedRuns.length ? `${failedRuns.length} run(s) failed (${failedRuns.join(", ")}); ` : ""}${notThisDate.length} band file(s) not made for this date (${notThisDate.join(", ")}). Re-run those companies, or the whole registry.`);
+  process.exit(1);
+}
 const scored = files.filter((f) => f.observations?.length);
 const all = scored.flatMap((f) => f.observations!);
 const cutoffs = scored.reduce((n, f) => n + new Set(f.observations!.map((o) => o.cutoffPeriod)).size, 0);
