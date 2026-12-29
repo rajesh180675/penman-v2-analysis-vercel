@@ -39,6 +39,8 @@ export default function FinancialInstitutionReport({ bankResult, marketCapCr, co
 
   const price = config?.market_price ?? null;
   const ticker = config?.ticker ?? companyId ?? "Bank";
+  // The period table's per-share columns, header and cells alike, appear only with a share count.
+  const perShareCount = config?.shares_outstanding != null && config.shares_outstanding > 0 ? config.shares_outstanding : null;
   const intrinsicValueCr = valuation?.triangulatedValue ?? null;
   // MoS keeps the industrial convention: (intrinsic - market) / market.
   const marginOfSafety = marketCapCr != null && intrinsicValueCr != null && marketCapCr > 0
@@ -192,6 +194,10 @@ export default function FinancialInstitutionReport({ bankResult, marketCapCr, co
                   <th className="text-left py-1 pr-3">Period</th>
                   <th className="text-right py-1 px-3">Book Value</th>
                   <th className="text-right py-1 px-3">Earnings</th>
+                  {perShareCount != null && (<>
+                    <th className="text-right py-1 px-3">Book Value / Share</th>
+                    <th className="text-right py-1 px-3">Earnings / Share</th>
+                  </>)}
                   {bankResult.subtype === "nbfc" ? (
                     <th className="text-right py-1 px-3">Borrowings</th>
                   ) : bankResult.subtype === "insurance" ? (
@@ -210,12 +216,12 @@ export default function FinancialInstitutionReport({ bankResult, marketCapCr, co
                     <td className="py-1 pr-3 font-mono">{p.period_end}</td>
                     <td className="text-right py-1 px-3">{fmtCr(p.bookValue)}</td>
                     <td className="text-right py-1 px-3">{fmtCr(p.earnings)}</td>
-                    {config?.shares_outstanding && config.shares_outstanding > 0 && (<>
+                    {perShareCount != null && (<>
                       <td className="text-right py-1 px-3 text-indigo-600 dark:text-indigo-400">
-                        {p.bookValue != null ? `₹${(p.bookValue / config.shares_outstanding).toFixed(0)}` : "—"}
+                        {p.bookValue != null ? `₹${(p.bookValue / perShareCount).toFixed(0)}` : "—"}
                       </td>
                       <td className="text-right py-1 px-3 text-indigo-600 dark:text-indigo-400">
-                        {p.earnings != null ? `₹${(p.earnings / config.shares_outstanding).toFixed(1)}` : "—"}
+                        {p.earnings != null ? `₹${(p.earnings / perShareCount).toFixed(1)}` : "—"}
                       </td>
                     </>)}
                     <td className="text-right py-1 px-3">
@@ -235,6 +241,11 @@ export default function FinancialInstitutionReport({ bankResult, marketCapCr, co
               </tbody>
             </table>
           </div>
+          {perShareCount != null && (
+            <p className="mt-1 text-xs text-slate-500">
+              Per-share columns divide every year by the configured share count, {perShareCount.toLocaleString("en-IN")} crore.
+            </p>
+          )}
         </section>
       )}
 
