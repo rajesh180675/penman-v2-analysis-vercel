@@ -84,23 +84,40 @@ export function recordsByArchiveName<T extends { readonly xbrlUrl: string }>(rec
 }
 
 /**
- * The held records for years the rewrite produced no record for. A fetcher
- * rewrites its ledger from the listings, and NSE answers an endpoint it has
- * stopped serving for a symbol with an empty listing, not an error: with the
- * annual listing empty and the integrated one naming FY2025 on, the rewrite
- * kept FY2025 on and dropped every year before. A year can also be listed
- * under a new filing that cannot be read, with the held record under another
- * archive name. A filing on record does not stop being filed, so every year
- * left without a record keeps what the ledger held for it, on the basis the
- * ledger is written on (consolidated, or standalone where the company files
- * only that), so no year mixes into the other basis.
+ * The ledger a rewrite writes: this run's records, plus the held records for
+ * years the run read nothing usable for. A fetcher rewrites its ledger from
+ * the listings, and NSE answers an endpoint it has stopped serving for a
+ * symbol with an empty listing, not an error: with the annual listing empty
+ * and the integrated one naming FY2025 on, the rewrite kept FY2025 on and
+ * dropped every year before. A year can also be listed under a filing that
+ * cannot be read, or read with no full-year context. A filing on record does
+ * not stop being filed, so such a year keeps what the ledger held for it:
+ * a held full-year record replaces this run's record without one, and a year
+ * this run did not read at all keeps whatever was held. Only held records on
+ * the basis the ledger is written on are kept, so no year mixes bases.
  */
-export function heldYearsWithoutRecord<T extends { readonly fiscalYearEnd: string; readonly consolidated: boolean }>(
+export function mergeHeldYears<T extends { readonly fiscalYearEnd: string; readonly consolidated: boolean; readonly extraction: string }>(
+  fresh: readonly T[],
   held: readonly T[],
-  recordedYears: ReadonlySet<string>,
   consolidated: boolean,
-): T[] {
-  return held.filter((record) => !recordedYears.has(record.fiscalYearEnd) && record.consolidated === consolidated);
+): { readonly records: T[]; readonly kept: T[] } {
+  const usable = (record: T) => record.extraction !== "none";
+  const readYears = new Set(fresh.map((r) => r.fiscalYearEnd));
+  const usableYears = new Set(fresh.filter(usable).map((r) => r.fiscalYearEnd));
+  const kept: T[] = [];
+  const replaced = new Set<string>();
+  for (const year of new Set(held.map((r) => r.fiscalYearEnd))) {
+    if (usableYears.has(year)) continue;
+    const heldYear = held.filter((r) => r.fiscalYearEnd === year && r.consolidated === consolidated);
+    const heldUsable = heldYear.filter(usable);
+    if (heldUsable.length) {
+      kept.push(...heldUsable);
+      if (readYears.has(year)) replaced.add(year);
+    } else if (!readYears.has(year)) {
+      kept.push(...heldYear);
+    }
+  }
+  return { records: [...fresh.filter((r) => !replaced.has(r.fiscalYearEnd)), ...kept], kept };
 }
 
 /** A row of the annual results listing. */
