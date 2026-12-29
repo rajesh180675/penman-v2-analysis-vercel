@@ -28,6 +28,7 @@ import type {
 } from "../../src/engine/bankValuation";
 import type { AllSegmentData, SegmentData } from "../../src/engine/segmentParser";
 import { deriveSectorCase, type SeadeSegmentSotp } from "../../src/engine/seade";
+import { MIN_SEGMENT_KW } from "../../src/engine/sotpValuation";
 import { executeCatalogSectorCase, toSectorNativeCreditResult } from "../../src/engine/sectorCases";
 import { CURRENT_SECTOR_CASE_REGISTRY } from "../../src/engine/sectorCases/registry";
 import { resolveShareBasis } from "../../src/engine/shareCountTools";
@@ -1352,16 +1353,21 @@ function runSegmentSotp(valuation: ValuationCommandCenterOutput): SeadeSegmentSo
   const sotp = valuation.sotp;
   const dataSource = valuation.conglomerate?.dataSource;
   if (!sotp || (dataSource !== "parsed" && dataSource !== "preset")) return null;
-  // A parsed SOTP carries the filed segment year it read (runSOTPFromSegmentData).
-  const segmentYear = "latestYear" in sotp && typeof sotp.latestYear === "string" ? sotp.latestYear : null;
+  // A parsed SOTP carries the filed segment year it read (runSOTPFromSegmentData),
+  // or "unknown" when the report names none, which is no filed year.
+  const latestYear = "latestYear" in sotp && typeof sotp.latestYear === "string" ? sotp.latestYear : null;
+  const segmentYear = dataSource === "parsed" && latestYear && latestYear !== "unknown" ? latestYear : null;
   return {
     dataSource,
-    segmentYear: dataSource === "parsed" ? segmentYear : null,
+    segmentYear,
+    sotpPreferred: valuation.conglomerate?.sotpPreferred === true,
     segments: sotp.segments.map((segment) => ({
       name: segment.name,
       sectorTemplateId: segment.sectorTemplateId,
       operatingProfit: segment.operatingProfit,
       segmentValue: segment.segmentValue,
+      // buildSOTPValuation records 0 for a segment it has no rate to capitalise at.
+      valued: segment.segmentKw > MIN_SEGMENT_KW,
     })),
     conglomerateDiscountPct: sotp.conglomerateDiscountPct,
     anchorPeriodEnd: valuation.anchorPeriod.period_end,

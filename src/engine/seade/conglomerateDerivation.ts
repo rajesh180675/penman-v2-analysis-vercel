@@ -19,15 +19,17 @@
  * after the discount. That is the bridge the run's own SOTP value per share
  * takes (`sotpEquityPerShare`), so the two agree.
  *
- * Fail-closed: no run SOTP, or one built from a preset rather than the filed
- * segment report, is insufficient evidence. The conglomerate discount is the
+ * Fail-closed, as insufficient evidence: no run SOTP; one built from a preset
+ * rather than the filed segment report, or from a report naming no year; one
+ * the run itself does not prefer (fewer than three segments, or one template);
+ * and one with a segment the run could not value. The conglomerate discount is the
  * run's diversity heuristic (5–12% by distinct templates), recorded as an
  * unsourced prior.
  */
 import type { EngineConfig, RecastPeriod } from "../types";
 import type { ConglomerateSegmentInput, ConglomerateSotpCaseInput } from "../sectorCases/contracts";
 import { prov } from "./derivationUtils";
-import type { DerivationProvenance, SeadeRunValuation } from "./types";
+import type { DerivationProvenance, SeadeRunValuation, SeadeSegmentSotp } from "./types";
 
 export interface ConglomerateDerivationResult {
   readonly input: ConglomerateSotpCaseInput | null;
@@ -37,6 +39,16 @@ export interface ConglomerateDerivationResult {
 }
 
 const REQUIRED_EVIDENCE = ["conglomerate.segment-values", "conglomerate.holdco-bridge"] as const;
+
+/** Why the run's SOTP is not a conglomerate's segment valuation, or null when it is. */
+function segmentRefusal(sotp: SeadeSegmentSotp): string | null {
+  if (sotp.dataSource !== "parsed") return "The run's segments come from a preset, not the company's filed segment report.";
+  if (!sotp.segmentYear) return "The run's segment report names no filed year.";
+  if (!sotp.sotpPreferred) return "The run does not value the company by its segments: it needs three or more segments across two or more templates.";
+  const unvalued = sotp.segments.filter((segment) => !segment.valued).map((segment) => segment.name);
+  if (unvalued.length) return `The run could not value ${unvalued.length} segment(s): ${unvalued.join(", ")}.`;
+  return null;
+}
 
 export function deriveConglomerateCaseInput(
   _periods: readonly RecastPeriod[],
@@ -63,16 +75,12 @@ export function deriveConglomerateCaseInput(
       reason: "The run built no segment sum of the parts to value the conglomerate by.",
     };
   }
-  if (sotp.dataSource !== "parsed" || !sotp.segmentYear) {
-    return {
-      input: null,
-      provenance: {},
-      missingEvidence: ["conglomerate.segment-values"],
-      reason: "The run's segments come from a preset, not the company's filed segment report.",
-    };
+  const refusal = segmentRefusal(sotp);
+  if (refusal) {
+    return { input: null, provenance: {}, missingEvidence: ["conglomerate.segment-values"], reason: refusal };
   }
 
-  const year = sotp.segmentYear;
+  const year = sotp.segmentYear!;
   const segments: ConglomerateSegmentInput[] = sotp.segments.map((segment) => ({
     segmentId: segment.name,
     enterpriseValueCr: segment.segmentValue,
@@ -81,8 +89,11 @@ export function deriveConglomerateCaseInput(
     evidenceRefs: [`segment-finance:${year}:${segment.name}`],
   }));
   const segmentRefs = segments.flatMap((segment) => segment.evidenceRefs);
-  const minorityClaimCr = Math.max(0, runValuation.minorityClaimCr);
-  const nonOperatingAssetsCr = Math.max(0, runValuation.nonOperatingAssetsCr);
+  // As the run's SOTP bridge takes them, unclamped: a negative claim or stake
+  // is the case's to refuse (conglomerate-economic-input-invalid), not this
+  // derivation's to round to zero.
+  const minorityClaimCr = runValuation.minorityClaimCr;
+  const nonOperatingAssetsCr = runValuation.nonOperatingAssetsCr;
 
   const provenance: Record<string, DerivationProvenance> = {
     segments: prov(

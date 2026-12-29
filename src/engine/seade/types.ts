@@ -92,8 +92,14 @@ export interface SeadeRunValuation {
 export interface SeadeSegmentSotp {
   /** "parsed" when the segments are the company's filed segment report. A preset is not evidence. */
   readonly dataSource: "parsed" | "preset";
-  /** The filed segment year the profit shares come from (e.g. "FY2025"); null for a preset. */
+  /** The filed segment year the profit shares come from (e.g. "FY2025"); null for a preset or when the report names none. */
   readonly segmentYear: string | null;
+  /**
+   * Whether the run itself prefers the SOTP: three or more segments across two
+   * or more templates (`buildSotpAssessment`). Two segments on one template only
+   * split the consolidated value, and are not a conglomerate's valuation.
+   */
+  readonly sotpPreferred: boolean;
   readonly segments: readonly {
     readonly name: string;
     readonly sectorTemplateId: string;
@@ -101,6 +107,8 @@ export interface SeadeSegmentSotp {
     readonly operatingProfit: number;
     /** Its operating value on its own template, at the run's kw plus the template's adjustment. */
     readonly segmentValue: number;
+    /** False when the run could not capitalise the segment and recorded 0 for it. */
+    readonly valued: boolean;
   }[];
   readonly conglomerateDiscountPct: number;
   /** The period the SOTP was built at (the run's anchor), whose NFO bridges it. */

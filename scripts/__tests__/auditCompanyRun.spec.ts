@@ -254,15 +254,15 @@ describe.sequential("auditCompanyRun", () => {
   it("values a conglomerate's sector case by the run's own filed-segment SOTP (L&T)", async () => {
     // L&T files six business segments. The case takes the value the run gave
     // each, and bridges the consolidated NFO, minority claim and carved stake
-    // once after the discount, so its enterprise value is the SOTP's sum
-    // before the discount.
+    // once after the discount; that it equals the run's SOTP per share is
+    // pinned in seadeConglomerate.spec.ts.
     const result = await runAudit("LT");
     const sector = result.sectorNativeResults?.[0];
     expect(sector?.caseType).toBe("conglomerate-sotp");
     expect(sector?.status).toBe("computed");
     expect(sector?.eligibilityStatus).toBe("eligible");
-    expect(sector?.evidenceRefs.filter((ref) => ref.startsWith("segment-finance:"))).toHaveLength(6);
-    expect(sector!.enterpriseValueCr!).toBeGreaterThan(result.sotp!);
+    expect(sector?.evidenceRefs.filter((ref) => ref.startsWith("segment-finance:FY"))).toHaveLength(6);
+    expect(sector?.evidenceRefs.filter((ref) => ref.startsWith("seade:derived:holdco-bridge:"))).toHaveLength(1);
     expect(sector!.perShareInr!).toBeGreaterThan(0);
     expect(result.flags).toEqual([]);
   }, 240_000);

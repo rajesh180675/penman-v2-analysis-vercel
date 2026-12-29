@@ -100,6 +100,12 @@ export function estimateConglomerateDiscount(
 }
 
 /**
+ * At or below this rate a segment has no rate to capitalise at: it is not
+ * valued, and its `segmentValue` is recorded as 0.
+ */
+export const MIN_SEGMENT_KW = 0.01;
+
+/**
  * Build a SOTP valuation from segment definitions and consolidated data.
  *
  * `kw` is the operating cost of capital. Each segment value is an operating
@@ -155,7 +161,7 @@ export function buildSOTPValuation(
     // no-growth perpetuity NOPAT/kw. Otherwise apply the reinvestment haircut on
     // next year's flow.
     let segmentVal: number | null;
-    if (segmentKw <= 0.01) {
+    if (segmentKw <= MIN_SEGMENT_KW) {
       // No rate to capitalise at.
       segmentVal = null;
     } else if (nopat <= 0) {
